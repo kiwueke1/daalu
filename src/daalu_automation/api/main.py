@@ -63,6 +63,7 @@ from daalu_automation.api.routers import (
     onboarding,
     recommendations,
     reports,
+    security,
     sot_devices,
     sot_fabric,
     sot_webhooks,
@@ -128,6 +129,9 @@ class AuthGateMiddleware(BaseHTTPMiddleware):
         self._sot_webhook_re = _re.compile(
             rf"^{_re.escape(ingest_path.rsplit('/', 1)[0])}/sot/webhooks/[^/]+$"
         )
+        self._falco_ingest_path = (
+            f"{ingest_path.rsplit('/', 1)[0]}/security/ingest/falco"
+        )
 
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
@@ -153,6 +157,9 @@ class AuthGateMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
         # Nautobot webhooks — HMAC-verified inside the route.
         if request.method == "POST" and self._sot_webhook_re.match(path):
+            return await call_next(request)
+        # falcosidekick → security detections; X-Daalu-Key checked in the route.
+        if request.method == "POST" and path == self._falco_ingest_path:
             return await call_next(request)
         # CORS preflight always passes — CORSMiddleware will handle it.
         if request.method == "OPTIONS":
@@ -322,6 +329,7 @@ def create_app(*, mode: str | None = None) -> FastAPI:
         aiops_metrics.router,
         aiops_evals.router,
         mcp_router.router,
+        security.router,
     ):
         app.include_router(r, prefix=prefix)
 

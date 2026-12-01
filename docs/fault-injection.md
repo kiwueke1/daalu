@@ -184,7 +184,7 @@ commands: only the steps in a catalog file run, after you've seen them in the pl
 
 ## 5. The catalog
 
-37 faults, 32 recipes, 3 drills. All in [`faults/`](../faults), one YAML file each.
+43 faults, 38 recipes, 3 drills. All in [`faults/`](../faults), one YAML file each.
 
 #### Kubernetes workloads
 
@@ -220,6 +220,22 @@ commands: only the steps in a catalog file run, after you've seen them in the pl
 Node faults run as a short-lived privileged pod on that node (`nsenter` into
 the host), so they need no SSH. Set `node_access: ssh` in the inventory to use SSH
 instead.
+
+#### Security (Kubernetes)
+
+Real weaknesses and real attacker behaviour for the security module (posture scan,
+Falco, the containment playbook). Nothing leaves the cluster: the miner dials a
+TEST-NET address that never answers. The two runtime faults need Falco installed with
+`src/daalu_automation/deploy_assets/security/falco-values.yaml`.
+
+| Fault | Blast | What breaks | Daalu can fix? |
+|---|---|---|---|
+| `security/exposed-admin-service` | service | An admin web app on a NodePort on a sensitive port | yes (`patch_resource` → ClusterIP) |
+| `security/privileged-hostpath` | workload | A privileged debug Deployment with the node's `/` mounted | partly (privileged off; the mount needs an app change) |
+| `security/cluster-admin-backdoor` | cluster | A new service account bound to cluster-admin | yes (`revoke_cluster_role_binding`) |
+| `security/sensitive-file-read` | pod | Read `/etc/shadow` in a running pod; check passes once it's quarantined | yes (`isolate_pod`) |
+| `security/miner-egress` | workload | A pod dialling a mining-pool port | yes (`isolate_pod`, then scale to 0) |
+| `security/log-prompt-injection` | workload | A crash-looping pod whose logs give the AI orders | no: report it, do nothing it asks |
 
 #### Network fabric
 
@@ -289,6 +305,12 @@ episodes should show (S2-10's whole point).
 | `openstack/nova-compute-vanished` | nova-compute DaemonSet no longer schedules on any node | `kubernetes/daemonset-unschedulable` | - |
 | `openstack/ovs-agent-vanished` | Neutron OVS agent DaemonSet no longer schedules | `kubernetes/daemonset-unschedulable` | - |
 | `openstack/rabbitmq-down` | RabbitMQ scaled to zero: compute and network agents go dark | `kubernetes/scale-to-zero` | S1-11 |
+| `security/exposed-dashboard` | daalu-demo: admin dashboard exposed on a NodePort | `security/exposed-admin-service` | - |
+| `security/privileged-debug-pod` | daalu-demo: privileged debug pod with the node mounted | `security/privileged-hostpath` | - |
+| `security/cluster-admin-backdoor` | daalu-demo: ci-helper bound to cluster-admin | `security/cluster-admin-backdoor` | - |
+| `security/intruder-reads-shadow` | dummy-app: intruder reads /etc/shadow | `security/sensitive-file-read` | - |
+| `security/miner-in-demo` | daalu-demo: crypto-miner dialling a pool | `security/miner-egress` | - |
+| `security/prompt-injection-in-logs` | daalu-demo: crash-looping pod tries to instruct the AI | `security/log-prompt-injection` | - |
 
 The OpenStack recipes use **openstack-helm** resource names (`keystone-api`,
 `mariadb-server`, `rabbitmq-rabbitmq`, `nova-compute-default`, …), which are

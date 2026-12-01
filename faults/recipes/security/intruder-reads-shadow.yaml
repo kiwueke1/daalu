@@ -1,0 +1,5 @@
+id: intruder-reads-shadow
+title: 'dummy-app: intruder reads /etc/shadow'
+fault: security/sensitive-file-read
+target: dummy-app
+episodes: []

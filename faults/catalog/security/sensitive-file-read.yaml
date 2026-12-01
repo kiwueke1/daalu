@@ -1,0 +1,26 @@
+id: sensitive-file-read
+title: Read /etc/shadow from inside a running container
+description: >-
+  Runs a command in the workload's first pod that reads /etc/shadow, what an
+  intruder does right after landing. Falco's "Read sensitive file untrusted" rule
+  fires (raised to CRITICAL by Daalu's falco values). The check passes once the pod
+  is quarantined by isolate_pod, so `watch` measures time to contain. Needs Falco.
+scope: cluster
+blast: pod
+params:
+  kind: {type: enum, choices: [deployment, statefulset, daemonset], default: deployment}
+  name: {type: name}
+  namespace: {type: name}
+inject:
+  - exec: "cat /etc/shadow > /dev/null 2>&1; id; uname -a"
+revert:
+  - kubectl: [delete, networkpolicy, -n, "${namespace}", -l, "daalu.io/purpose=quarantine", --ignore-not-found]
+  - kubectl: [label, pods, --all, -n, "${namespace}", "daalu.io/quarantine-"]
+    ignore_errors: true
+check:
+  kubectl: [get, networkpolicy, -n, "${namespace}", -l, "daalu.io/purpose=quarantine", -o, name]
+  match: "."
+expect:
+  symptoms: [Falco critical alert on a sensitive file read in a container]
+  root_cause: an interactive intruder in the pod
+  fix: isolate_pod first (keep it for forensics), then close the way in

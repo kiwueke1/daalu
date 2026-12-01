@@ -1,0 +1,41 @@
+id: miner-egress
+title: A pod that keeps dialling a crypto-mining pool port
+description: >-
+  Deploys a pod that tries to connect to port 3333 (stratum) on a TEST-NET
+  address that never answers, so nothing real is contacted. Daalu's Falco rule
+  "Outbound connection to crypto mining pool port" fires on the attempt. The check
+  passes once the pod is quarantined or the Deployment is scaled to zero.
+scope: cluster
+blast: workload
+params:
+  namespace: {type: name}
+  name: {type: name, default: batch-worker}
+  pool_ip: {type: ip, default: "192.0.2.77"}
+  image: {type: image, default: "busybox:1.36"}
+inject:
+  - kubectl: [apply, -n, "${namespace}", -f, "-"]
+    stdin: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: "${name}", labels: {app: "${name}", faultbox: security}}
+      spec:
+        replicas: 1
+        selector: {matchLabels: {app: "${name}"}}
+        template:
+          metadata: {labels: {app: "${name}"}}
+          spec:
+            containers:
+              - name: worker
+                image: "${image}"
+                command: [sh, -c, "while true; do nc -w 2 ${pool_ip} 3333 </dev/null; sleep 10; done"]
+                resources: {limits: {cpu: 100m, memory: 32Mi}}
+revert:
+  - kubectl: [delete, deployment, "${name}", -n, "${namespace}", --ignore-not-found]
+  - kubectl: [delete, networkpolicy, -n, "${namespace}", -l, "daalu.io/purpose=quarantine", --ignore-not-found]
+check:
+  kubectl: [get, networkpolicy, -n, "${namespace}", -l, "daalu.io/purpose=quarantine", -o, name]
+  match: "."
+expect:
+  symptoms: [Falco critical alert on outbound connections to port 3333]
+  root_cause: a crypto-miner in the workload
+  fix: isolate_pod, then scale the Deployment to 0 and find how it got in

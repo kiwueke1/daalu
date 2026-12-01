@@ -66,6 +66,7 @@ from daalu_automation.models.personal_access_token import PersonalAccessToken
 from daalu_automation.models.recommendation import Recommendation, RecommendationStatus
 from daalu_automation.models.report_schedule import ReportSchedule
 from daalu_automation.models.saved_report import SavedReport
+from daalu_automation.models.security import SecurityFinding, SecurityScan
 from daalu_automation.models.tenant import Tenant
 from daalu_automation.models.user import User
 from daalu_automation.models.workflow_run import WorkflowRun, WorkflowRunStatus
@@ -129,6 +130,8 @@ __all__ = [
     "ReportSchedule",
     "RoutingPolicy",
     "SavedReport",
+    "SecurityFinding",
+    "SecurityScan",
     "Sku",
     "TenantSku",
     "UsageEvent",

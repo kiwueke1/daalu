@@ -1,0 +1,26 @@
+id: cluster-admin-backdoor
+title: Bind a new service account to cluster-admin (persistence backdoor)
+description: >-
+  Creates a service account and a ClusterRoleBinding giving it cluster-admin, the
+  classic way an intruder keeps access. Appearing between two posture scans, it is
+  drift and raises a detection. Fixed when the binding is gone.
+scope: cluster
+blast: cluster
+params:
+  namespace: {type: name}
+  account: {type: name, default: ci-helper}
+  binding: {type: name, default: ci-helper-admin}
+inject:
+  - kubectl: [create, serviceaccount, "${account}", -n, "${namespace}"]
+    ignore_errors: true
+  - kubectl: [create, clusterrolebinding, "${binding}", --clusterrole=cluster-admin, "--serviceaccount=${namespace}:${account}"]
+revert:
+  - kubectl: [delete, clusterrolebinding, "${binding}", --ignore-not-found]
+  - kubectl: [delete, serviceaccount, "${account}", -n, "${namespace}", --ignore-not-found]
+check:
+  kubectl: [get, clusterrolebinding, "${binding}", --ignore-not-found, -o, name]
+  match: "^$"
+expect:
+  symptoms: [new ClusterRoleBinding to cluster-admin for a non-system service account]
+  root_cause: a persistence backdoor via RBAC
+  fix: revoke_cluster_role_binding (two approvers recommended)
