@@ -1212,6 +1212,33 @@ export const api = {
         body: JSON.stringify({ sku_slug }),
       }),
   },
+  // Security operations — docs/plans/security (posture, detections, report).
+  security: {
+    overview: () => request<SecurityOverview>("/security/overview"),
+    findings: (params: { status?: "open" | "accepted" | "resolved" | "all"; severity?: string } = {}) =>
+      request<SecurityFinding[]>(`/security/findings${aiopsQuery(params)}`),
+    scans: (limit = 20) => request<SecurityScan[]>(`/security/scans?limit=${limit}`),
+    report: (days = 7) => request<SecurityReport>(`/security/report?days=${days}`),
+    reportMarkdown: async (days = 7): Promise<string> => {
+      const res = await fetch(`${BASE}/security/report?days=${days}&format=markdown`, {
+        credentials: "include",
+        cache: "no-store",
+      });
+      const body = await res.text();
+      if (!res.ok) throw new ApiError(res.status, body, `${res.status} ${res.statusText}`);
+      return body;
+    },
+    scan: () => request<SecurityScan[]>("/security/scan", { method: "POST" }),
+    fix: (id: string) =>
+      request<SecurityFixResult>(`/security/findings/${id}/fix`, { method: "POST" }),
+    accept: (id: string, reason: string) =>
+      request<SecurityFinding>(`/security/findings/${id}/accept`, {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      }),
+    reopen: (id: string) =>
+      request<SecurityFinding>(`/security/findings/${id}/reopen`, { method: "POST" }),
+  },
   // AI-Ops Maturity Model — docs/design/ai-ops-maturity.md §11 / §13.
   aiops: {
     policy: {
@@ -2868,4 +2895,152 @@ export interface CodingModelView {
   vram_gb: number;
   available: boolean;
   default: boolean;
+}
+
+// ── Security ────────────────────────────────────────────────────────────
+
+export type SecuritySeverity = "critical" | "high" | "medium" | "low";
+
+export interface SecurityCounts {
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+}
+
+export interface SecurityFix {
+  tool?: string;
+  input?: Record<string, unknown>;
+}
+
+export interface SecurityFinding {
+  id: string;
+  cluster: string;
+  check_id: string;
+  severity: SecuritySeverity;
+  title: string;
+  resource_kind: string;
+  namespace: string;
+  name: string;
+  detail: string;
+  remediation: string;
+  fix: SecurityFix;
+  mitre: string[];
+  cis: string;
+  system: boolean;
+  status: "open" | "resolved" | "accepted";
+  status_reason: string;
+  first_seen_at: string;
+  last_seen_at: string;
+  resolved_at: string | null;
+  alert_id: string | null;
+}
+
+export interface SecurityScan {
+  id: string;
+  cluster: string;
+  status: string;
+  started_at: string;
+  finished_at: string | null;
+  score: number;
+  counts: Partial<SecurityCounts>;
+  opened: number;
+  resolved: number;
+  error: string;
+}
+
+export interface SecurityMetrics {
+  detections: number;
+  mttd_s: number | null;
+  time_to_contain_s: number | null;
+  contained: number;
+  actions: number;
+  auto_actions: number;
+}
+
+export interface SecurityPending {
+  action_id: string;
+  alert_id: string;
+  alert_title: string;
+  tool: string;
+  input: Record<string, unknown>;
+  reason: string;
+  policy_rule: string;
+  approvals_required: number;
+  approvals_given: number;
+  created_at: string;
+}
+
+export interface SecurityOverview {
+  score: number;
+  counts: SecurityCounts;
+  open_detections: number;
+  last_scan: SecurityScan | null;
+  metrics: SecurityMetrics;
+  trend: { at: string; score: number; cluster: string }[];
+  weights: Record<SecuritySeverity, number>;
+  pending: SecurityPending[];
+}
+
+export interface SecurityDetection {
+  id: string;
+  title: string;
+  severity: string;
+  status: string;
+  created_at: string;
+  source: string;
+  namespace: string;
+  pod: string;
+  mitre: string[];
+  contained_s: number | null;
+  occurrences: number;
+}
+
+export interface SecurityResponseAction {
+  alert_id: string;
+  tool: string;
+  input: Record<string, unknown>;
+  reason: string;
+  status: string;
+  policy_mode: string;
+  policy_rule: string;
+  auto: boolean;
+  verified: boolean | null;
+  executed_at: string;
+}
+
+export interface SecurityReport {
+  generated_at: string;
+  window_days: number;
+  posture: {
+    score: number;
+    counts: SecurityCounts;
+    open: number;
+    accepted: number;
+    resolved_in_window: number;
+    trend: { at: string; score: number; cluster: string }[];
+    last_scan_at: string;
+  };
+  top_risks: {
+    id: string;
+    severity: string;
+    check_id: string;
+    title: string;
+    mitre: string[];
+    cis: string;
+    has_fix: boolean;
+    cluster: string;
+    system: boolean;
+  }[];
+  detections: SecurityDetection[];
+  metrics: SecurityMetrics;
+  response: SecurityResponseAction[];
+  audit_chain: { ok: boolean | null; checked?: number; broken_at?: number | null; reason?: string; error?: string };
+}
+
+export interface SecurityFixResult {
+  alert_id: string;
+  action_id: string | null;
+  mode: string;
+  reason: string;
 }

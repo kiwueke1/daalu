@@ -117,3 +117,36 @@ the numeric end of the book — which is why Part IV's numbering jumps
 from 27 to 47.
 Chapters 51–58 are Part IX, the AI-Ops maturity part, which was added as
 a whole section and so continues the numbering at the end.
+
+## Part X — Security
+
+What an attacker would find in your clusters, what is attacking them now,
+and what was done about it: posture scanning with one-click fixes, runtime
+detection from Falco with automatic containment under your autonomy policy,
+and a report you can share.
+
+59. [Security overview](10-security/59-security-overview.md)
+60. [Runtime detection and response](10-security/60-runtime-detection-and-response.md)
+61. [Security reports](10-security/61-security-reports.md)
+
+---
+
+**Conventions used in this book**
+
+- Bold UI element names — *click **Save changes***.
+- Inline `code style` for things you'd type in a field — usernames,
+  hostnames, search queries.
+- Quoted "exact label" — for menu items and button text.
+- Screenshots are placeholders for now. They will be replaced with the
+  real UI before the website launches.
+
+**A note on chapter numbers.** Chapters keep their sequential numbers
+(01–50) even when they live inside a section folder, so links written in
+earlier chapters still resolve and the table of contents reads like a
+single book. Chapters added after the original outline was finalised
+(47–50) slot into the section they thematically belong to rather than
+the numeric end of the book — which is why Part IV's numbering jumps
+from 27 to 47.
+Chapters 51–58 are Part IX, the AI-Ops maturity part, which was added as
+a whole section and so continues the numbering at the end. Chapters 59–61
+are Part X, Security, added the same way.

@@ -1,0 +1,69 @@
+# Falco + falcosidekick for Daalu security detections.
+#
+#   helm repo add falcosecurity https://falcosecurity.github.io/charts
+#   helm upgrade --install falco falcosecurity/falco -n falco --create-namespace \
+#     -f falco-values.yaml \
+#     --set falcosidekick.config.webhook.address="https://<daalu>/api/v1/security/ingest/falco?cluster=<name>" \
+#     --set falcosidekick.config.webhook.customheaders="X-Daalu-Key:<tenant ingest key>"
+#
+# <name> must match the cluster's Kubernetes integration name in Daalu, so the
+# agent's tools act on the right cluster. Self-hosted Daalu in the same cluster
+# can use http://daalu-api.<ns>.svc:8000/api/v1/security/ingest/falco.
+#
+# Needs a kernel with BTF (most distros since 2021) for the modern eBPF probe.
+driver:
+  kind: modern_ebpf
+
+tty: true
+
+falcosidekick:
+  enabled: true
+  config:
+    webhook:
+      address: ""            # set with --set (see above)
+      customheaders: ""      # "X-Daalu-Key:<key>"
+      minimumpriority: warning
+
+customRules:
+  daalu-rules.yaml: |-
+    # A shell in a production container is the first thing an intruder gets.
+    # Falco ships this rule at NOTICE; Daalu raises it so the containment
+    # playbook runs (the autonomy policy still decides whether it's automatic).
+    - rule: Terminal shell in container
+      priority: CRITICAL
+      override:
+        priority: replace
+
+    - rule: Read sensitive file untrusted
+      priority: CRITICAL
+      override:
+        priority: replace
+
+    # A workload talking to the API server with its mounted service-account
+    # token is how an intruder in a web pod reads Secrets and spreads (the
+    # 2026 Realm C2 and Rackspace Spot pattern). Falco ships this rule at NOTICE;
+    # raised so the containment playbook isolates the pod. Expect noise from
+    # operators and controllers that legitimately call the API: list them in
+    # Falco's user_known_contact_k8s_api_server_activities macro.
+    - rule: Contact K8S API Server From Container
+      priority: CRITICAL
+      override:
+        priority: replace
+
+    # Crypto-miners are how most cluster compromises get paid for, and GPU
+    # nodes are the prize. Ports used by common mining pools (stratum).
+    - list: daalu_miner_ports
+      items: [3333, 3334, 3335, 3336, 3357, 4444, 5555, 5556, 5588, 5730, 6099, 6666,
+              7777, 7778, 8333, 8888, 8899, 9332, 9999, 14433, 14444, 45560, 45700]
+
+    - rule: Outbound connection to crypto mining pool port
+      desc: A container connected to a port that mining pools use (stratum).
+      condition: >
+        evt.type = connect and evt.dir = < and container
+        and fd.sockfamily = ip and fd.rport in (daalu_miner_ports)
+      output: >
+        Outbound connection to a mining-pool port (connection=%fd.name
+        command=%proc.cmdline user=%user.name pod=%k8s.pod.name ns=%k8s.ns.name
+        image=%container.image.repository)
+      priority: CRITICAL
+      tags: [container, network, mitre_impact, T1496]

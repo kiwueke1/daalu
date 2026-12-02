@@ -1175,7 +1175,8 @@ TOOLS: dict[str, ToolSpec] = {
         name="recent_changes",
         description=(
             "What changed recently: Deployment rollouts (each new revision with its "
-            "image/env/args change), Deployment scaling events, and Argo CD syncs, "
+            "image/env/args change), Deployment scaling events, NetworkPolicies created "
+            "(a new deny policy makes healthy services time out), and Argo CD syncs, "
             "newest first. Call this early — most incidents follow a change."
         ),
         input_schema={
@@ -1400,6 +1401,12 @@ _WRITE_TOOLS = {
     "restart_deployment",
     "delete_pod",
     "patch_resource",
+    # Security response tools (core/security_tools.py).
+    "isolate_pod",
+    "release_pod_isolation",
+    "revoke_cluster_role_binding",
+    "apply_default_deny",
+    "delete_network_policy",
 }
 
 
@@ -1444,6 +1451,24 @@ def _register_sot_tools() -> None:
 
 
 _register_sot_tools()
+
+
+# Security response tools (isolate_pod, revoke_cluster_role_binding, …): gated
+# writes that go through approval and the autonomy policy like any other fix.
+def _register_security_tools() -> None:
+    from daalu_automation.core import security_tools
+
+    for name, raw in security_tools.tool_specs().items():
+        TOOLS[name] = ToolSpec(
+            name=name,
+            description=raw["description"],
+            input_schema=raw["input_schema"],
+            handler=raw["handler"],
+            requires_approval=raw.get("requires_approval", False),
+        )
+
+
+_register_security_tools()
 
 
 # Every approval-gated action carries the model's one-line "why + expected

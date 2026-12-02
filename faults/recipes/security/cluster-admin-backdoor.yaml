@@ -1,0 +1,6 @@
+id: cluster-admin-backdoor
+title: 'daalu-demo: ci-helper bound to cluster-admin'
+fault: security/cluster-admin-binding
+params:
+  namespace: daalu-demo
+episodes: []

@@ -122,6 +122,15 @@ see **Part XIV — The Coding Agent & Workspace IDE** below.
 58. [Secrets management](10-security/58-secrets-mgmt.md)
 59. [Keycloak hub SSO](10-security/59-keycloak-hub-sso.md) — *security* chapter 59; not to be confused with the testing chapter of the same number below
 
+Security operations: the security module that watches, exposes, closes, contains and reports on the customer's clusters (numbered from 100 because it was added after Part XV):
+
+100. [Security operations: overview](10-security/100-security-operations-overview.md)
+101. [Posture scanning](10-security/101-posture-scanning.md)
+102. [Runtime detection with Falco](10-security/102-runtime-detection-falco.md)
+103. [Response and containment](10-security/103-response-and-containment.md)
+104. [The security report and metrics](10-security/104-security-report-and-metrics.md)
+105. [Securing the AI agent](10-security/105-securing-the-ai-agent.md)
+
 ## Part XI — Testing
 
 59. [Test layout](11-testing/59-test-layout.md) — *testing* chapter 59 (the number collides with the Keycloak-SSO chapter above; the folder disambiguates)

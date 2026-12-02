@@ -1,0 +1,6 @@
+id: exposed-dashboard
+title: 'daalu-demo: admin dashboard exposed on a NodePort'
+fault: security/exposed-admin-service
+params:
+  namespace: daalu-demo
+episodes: []

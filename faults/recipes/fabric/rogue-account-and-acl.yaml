@@ -1,0 +1,13 @@
+id: rogue-account-and-acl
+title: A rogue admin account and an SSH-permit ACL committed on leaf1
+fault: network/nvue-rogue-account-acl
+target: leaf1
+story: >-
+  Nothing broke. The only trace is in the config: a local account nobody requested
+  and an ACL that lets an outside prefix reach SSH. Untested on a live fabric: the
+  NVUE ACL and user syntax has not been run against the lab's Cumulus release yet.
+episodes: []
+expect:
+  root_cause: an unapproved local account and a permissive ACL on leaf1
+  fix: revert the two config changes (an approved change), rotate credentials
+  daalu_can_fix: false

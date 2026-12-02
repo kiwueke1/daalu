@@ -1,0 +1,6 @@
+id: privileged-debug-pod
+title: 'daalu-demo: privileged debug pod with the node mounted'
+fault: security/privileged-hostpath
+params:
+  namespace: daalu-demo
+episodes: []

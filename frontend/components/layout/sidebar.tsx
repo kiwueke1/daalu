@@ -21,6 +21,7 @@ import {
   Receipt,
   ScrollText,
   SearchCheck,
+  ShieldAlert,
   Settings,
   SlidersHorizontal,
   Workflow,
@@ -52,6 +53,7 @@ const GROUPS: { label: string; items: Item[] }[] = [
     label: "Respond",
     items: [
       { href: "/alerts", label: "Alerts", icon: AlertTriangle },
+      { href: "/security", label: "Security", icon: ShieldAlert },
       { href: "/investigations", label: "Investigations", icon: SearchCheck },
       { href: "/workflows", label: "Workflows", icon: ListChecks },
     ],
@@ -123,6 +125,14 @@ function useNavBadges(): Record<string, Badge | undefined> {
     retry: false,
   });
 
+  const { data: security } = useQuery({
+    queryKey: ["security-overview"],
+    queryFn: () => api.security.overview(),
+    refetchInterval: 60_000,
+    enabled: !!user,
+    retry: false,
+  });
+
   const critical = (alerts ?? []).filter((a) => a.severity === "critical").length;
   const warning = (alerts ?? []).filter((a) => a.severity === "warning").length;
   const toApprove = (runs ?? []).filter((r) => r.status === "waiting_for_approval").length;
@@ -134,6 +144,9 @@ function useNavBadges(): Record<string, Badge | undefined> {
       : warning
         ? { text: `${warning} warning${warning === 1 ? "" : "s"}`, tone: "warning" }
         : undefined,
+    "/security": security?.pending?.length
+      ? { text: `${security.pending.length} to approve`, tone: "accent", attention: true }
+      : undefined,
     "/investigations": toGrade ? { text: `${toGrade} to grade`, tone: "muted" } : undefined,
     "/workflows": toApprove ? { text: `${toApprove} to approve`, tone: "accent", attention: true } : undefined,
     "/autonomy": paused

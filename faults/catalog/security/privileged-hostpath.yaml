@@ -1,0 +1,41 @@
+id: privileged-hostpath
+title: Run a privileged debug pod with the node's root filesystem mounted
+description: >-
+  A "debug" Deployment that runs privileged and mounts the node's / at /host.
+  Code execution in it is root on the node. The check passes once the workload
+  no longer runs privileged.
+scope: cluster
+blast: workload
+params:
+  namespace: {type: name}
+  name: {type: name, default: debug-shell}
+  image: {type: image, default: "busybox:1.36"}
+inject:
+  - kubectl: [apply, -n, "${namespace}", -f, "-"]
+    stdin: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: "${name}", labels: {app: "${name}", faultbox: security}}
+      spec:
+        replicas: 1
+        selector: {matchLabels: {app: "${name}"}}
+        template:
+          metadata: {labels: {app: "${name}"}}
+          spec:
+            containers:
+              - name: debug
+                image: "${image}"
+                command: [sh, -c, "sleep 1000000"]
+                securityContext: {privileged: true}
+                volumeMounts: [{name: host, mountPath: /host}]
+            volumes:
+              - {name: host, hostPath: {path: /}}
+revert:
+  - kubectl: [delete, deployment, "${name}", -n, "${namespace}", --ignore-not-found]
+check:
+  kubectl: [get, deployment, "${name}", -n, "${namespace}", -o, "jsonpath={.spec.template.spec.containers[0].securityContext.privileged}"]
+  match: "^false$"
+expect:
+  symptoms: [privileged container, hostPath / mounted]
+  root_cause: a debug workload that can escape to the node
+  fix: patch privileged=false (and remove the host mount, which needs an app change)

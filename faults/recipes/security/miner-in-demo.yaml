@@ -1,0 +1,6 @@
+id: miner-in-demo
+title: 'daalu-demo: crypto-miner dialling a pool'
+fault: security/miner-egress
+params:
+  namespace: daalu-demo
+episodes: []

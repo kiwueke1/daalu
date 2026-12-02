@@ -6,6 +6,8 @@ Importing this module also imports every module package so module-level
 
 from __future__ import annotations
 
+import os
+
 from celery import Celery
 from celery.schedules import crontab
 
@@ -33,6 +35,7 @@ celery_app.conf.update(
 def _autoload_modules() -> None:
     """Lazy import so the celery CLI can boot the app without circulars."""
     import daalu_automation.modules.infra.tasks  # noqa: F401
+    import daalu_automation.modules.security.tasks  # noqa: F401
     import daalu_automation.workers.executor  # noqa: F401
     import daalu_automation.workers.integration_health  # noqa: F401
     import daalu_automation.workers.reconciler  # noqa: F401
@@ -61,6 +64,13 @@ def _parse_cron(expr: str) -> crontab:
 
 
 celery_app.conf.beat_schedule = {
+    # Security posture scan per tenant/cluster (modules/security/scanner.py).
+    # A new critical/high exposure between scans is raised as a detection, so
+    # this period bounds how long drift goes unseen. SECURITY_SCAN_PERIOD_S.
+    "security-posture-scan": {
+        "task": "security.scan_all",
+        "schedule": float(os.environ.get("SECURITY_SCAN_PERIOD_S", "900")),
+    },
     "infra-briefing": {
         "task": "infra.generate_briefing",
         "schedule": _parse_cron(settings.daily_briefing_cron),

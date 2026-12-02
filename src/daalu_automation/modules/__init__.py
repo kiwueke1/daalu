@@ -13,4 +13,4 @@ Modules register themselves with the core registries at import time, so
 to call to make every module available.
 """
 
-from daalu_automation.modules import infra  # noqa: F401  (side-effect imports)
+from daalu_automation.modules import infra, security  # noqa: F401  (side-effect imports)

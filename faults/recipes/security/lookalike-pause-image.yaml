@@ -1,0 +1,11 @@
+id: lookalike-pause-image
+title: 'daalu-demo: kube-proxy-helper runs a :latest "pause" from Docker Hub'
+fault: security/lookalike-image
+params:
+  namespace: daalu-demo
+story: >-
+  Miners hide by looking like Kubernetes components (a container called pause).
+  The lab image is busybox:latest that sleeps. The scan reports image-latest-tag,
+  runs-as-root and no-resource-limits (low/medium: no "New exposure" alert on their
+  own).
+episodes: []

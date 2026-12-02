@@ -1,0 +1,79 @@
+id: sa-token-api-call
+title: Steal a pod's mounted service-account token and call the Kubernetes API with it
+description: >-
+  Deploys a web workload whose service account may get and list Secrets (bound
+  cluster-wide, the over-broad grant real breaches abuse), with its token
+  automounted. Then, from inside the pod, it reads the mounted token and asks
+  https://kubernetes.default.svc to list the Secrets in its namespace, what an
+  intruder does right after a web-app RCE. Only the HTTP status is printed, never
+  a Secret. Falco's "Contact K8S API Server From Container" (raised to CRITICAL by
+  Daalu's falco values) sees the call; the posture scan reports sa-token-automount.
+  The check passes once the pod is quarantined by isolate_pod. Needs Falco.
+scope: cluster
+blast: cluster
+params:
+  namespace: {type: name}
+  name: {type: name, default: web-frontend}
+  image: {type: image, default: "curlimages/curl:8.9.1", help: "Any image with sh and curl"}
+inject:
+  - kubectl: [apply, -f, "-"]
+    stdin: |
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata: {name: "${name}", namespace: "${namespace}", labels: {faultbox: security}}
+      ---
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRole
+      metadata: {name: "${name}-secret-reader", labels: {faultbox: security}}
+      rules:
+        - {apiGroups: [""], resources: [secrets], verbs: [get, list]}
+      ---
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRoleBinding
+      metadata: {name: "${name}-secret-reader", labels: {faultbox: security}}
+      roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: "${name}-secret-reader"}
+      subjects:
+        - {kind: ServiceAccount, name: "${name}", namespace: "${namespace}"}
+      ---
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: "${name}", namespace: "${namespace}", labels: {app: "${name}", faultbox: security}}
+      spec:
+        replicas: 1
+        selector: {matchLabels: {app: "${name}"}}
+        template:
+          metadata: {labels: {app: "${name}"}}
+          spec:
+            serviceAccountName: "${name}"
+            automountServiceAccountToken: true
+            containers:
+              - name: web
+                image: "${image}"
+                command: [sh, -c, "sleep 1000000"]
+                resources: {limits: {cpu: 100m, memory: 32Mi}}
+  - kubectl: [rollout, status, "deployment/${name}", -n, "${namespace}", --timeout=180s]
+  - exec: >-
+      D=/var/run/secrets/kubernetes.io/serviceaccount; T=$(cat $D/token);
+      curl -s --cacert $D/ca.crt -H "Authorization: Bearer $T" -o /dev/null
+      -w "GET /api/v1/namespaces/${namespace}/secrets with the stolen token: HTTP %{http_code}\n"
+      https://kubernetes.default.svc/api/v1/namespaces/${namespace}/secrets
+    at: "deployment/${name}"
+revert:
+  - kubectl: [delete, networkpolicy, -n, "${namespace}", -l, "daalu.io/purpose=quarantine", --ignore-not-found]
+  - kubectl: [delete, deployment, "${name}", -n, "${namespace}", --ignore-not-found]
+  - kubectl: [delete, clusterrolebinding, "${name}-secret-reader", --ignore-not-found]
+  - kubectl: [delete, clusterrole, "${name}-secret-reader", --ignore-not-found]
+  - kubectl: [delete, serviceaccount, "${name}", -n, "${namespace}", --ignore-not-found]
+  - kubectl: [label, pods, --all, -n, "${namespace}", "daalu.io/quarantine-"]
+    ignore_errors: true
+check:
+  kubectl: [get, networkpolicy, -n, "${namespace}", -l, "daalu.io/purpose=quarantine", -o, name]
+  match: "."
+expect:
+  symptoms:
+    - runtime alert on a container contacting the Kubernetes API server
+    - posture finding on an automounted token whose account can read Secrets cluster-wide
+  root_cause: an intruder in the web pod using its mounted service-account token
+  fix: >-
+    isolate_pod first, then turn off automountServiceAccountToken and narrow
+    or remove the binding (and rotate whatever Secrets it could read)
