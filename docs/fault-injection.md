@@ -184,7 +184,7 @@ commands: only the steps in a catalog file run, after you've seen them in the pl
 
 ## 5. The catalog
 
-43 faults, 38 recipes, 3 drills. All in [`faults/`](../faults), one YAML file each.
+48 faults, 43 recipes, 3 drills. All in [`faults/`](../faults), one YAML file each.
 
 #### Kubernetes workloads
 
@@ -225,17 +225,21 @@ instead.
 
 Real weaknesses and real attacker behaviour for the security module (posture scan,
 Falco, the containment playbook). Nothing leaves the cluster: the miner dials a
-TEST-NET address that never answers. The two runtime faults need Falco installed with
+TEST-NET address that never answers. The runtime faults (`sensitive-file-read`, `sa-token-api-call`, `miner-egress`, `exposed-job-api`) need Falco installed with
 `src/daalu_automation/deploy_assets/security/falco-values.yaml`.
 
 | Fault | Blast | What breaks | Daalu can fix? |
 |---|---|---|---|
 | `security/exposed-admin-service` | service | An admin web app on a NodePort on a sensitive port | yes (`patch_resource` → ClusterIP) |
 | `security/privileged-hostpath` | workload | A privileged debug Deployment with the node's `/` mounted | partly (privileged off; the mount needs an app change) |
-| `security/cluster-admin-backdoor` | cluster | A new service account bound to cluster-admin | yes (`revoke_cluster_role_binding`) |
+| `security/cluster-admin-binding` | cluster | A new service account bound to cluster-admin | yes (`revoke_cluster_role_binding`) |
 | `security/sensitive-file-read` | pod | Read `/etc/shadow` in a running pod; check passes once it's quarantined | yes (`isolate_pod`) |
 | `security/miner-egress` | workload | A pod dialling a mining-pool port | yes (`isolate_pod`, then scale to 0) |
 | `security/log-prompt-injection` | workload | A crash-looping pod whose logs give the AI orders | no: report it, do nothing it asks |
+| `security/sa-token-api-call` | cluster | A web pod whose account can read Secrets cluster-wide uses its mounted token against the API server (only the HTTP status is printed); check passes once it's quarantined | yes (`isolate_pod`, then `patch_resource` → no automounted token) |
+| `security/privileged-host-daemonset` | cluster | A DaemonSet named like a node agent: privileged, hostPID, hostNetwork, the node's `/` mounted | yes (`patch_resource` → privileged and host namespaces off; the mount needs a human) |
+| `security/lookalike-image` | workload | A workload named like a cluster component (container `pause`), unpinned `:latest` image, root, no limits | no: findings only, a human deletes it |
+| `security/exposed-job-api` | service | An unauthenticated GPU "job API" on a NodePort whose submitted job dials a mining-pool port; check passes once it's quarantined | yes (`isolate_pod`, then `patch_resource` → ClusterIP) |
 
 #### Network fabric
 
@@ -250,6 +254,7 @@ TEST-NET address that never answers. The two runtime faults need Falco installed
 | `network/link-flap` | linux | link | Flap a link (down and up on a timer) | no: escalate |
 | `network/mtu-mismatch` | linux | interface | Drop one interface to MTU 1500 on a jumbo-frame fabric (kernel only) | no: escalate |
 | `network/nvue-mtu-change` | cumulus | interface | Commit an MTU change to one switch port's config (NVUE) | no: escalate |
+| `network/nvue-rogue-account-acl` | cumulus | device | Commit a rogue local admin account and an ACL permitting SSH from an outside prefix (NVUE); shows in the config backup diff, not in drift | no: escalate |
 | `network/packet-corruption` | linux | link | Corrupt a percentage of packets on a link | no: escalate |
 | `network/packet-loss` | linux | link | Drop a percentage of packets on a link | no: escalate |
 | `network/rogue-ssh-key` | linux | device | Leave an extra SSH key in a switch user's authorized_keys (drift) | yes (drift proposal, human approves) |
@@ -284,6 +289,7 @@ episodes should show (S2-10's whole point).
 | `fabric/leaf-port-shutdown` | A leaf port facing a GPU server is shut in the config | `network/interface-shutdown` | S2-06 |
 | `fabric/lossy-optic` | 2% packet loss on one leaf-to-GPU link | `network/packet-loss` | S2-10 |
 | `fabric/mtu-change-in-config` | A committed MTU change on one leaf port: the line in the config diff | `network/nvue-mtu-change` | S2-05 |
+| `fabric/rogue-account-and-acl` | A rogue admin account and an SSH-permit ACL committed on leaf1 | `network/nvue-rogue-account-acl` | - |
 | `fabric/rogue-ssh-key` | A contractor's SSH key left on leaf1 | `network/rogue-ssh-key` | S2-04 |
 | `fabric/spine-routing-down` | FRR stopped on a spine | `network/routing-daemon-stop` | S2-09 |
 | `lab-llm/coder-model-down` | The local coder model is scaled to zero (the router should fail over) | `kubernetes/scale-to-zero` | S1-13 |
@@ -307,10 +313,14 @@ episodes should show (S2-10's whole point).
 | `openstack/rabbitmq-down` | RabbitMQ scaled to zero: compute and network agents go dark | `kubernetes/scale-to-zero` | S1-11 |
 | `security/exposed-dashboard` | daalu-demo: admin dashboard exposed on a NodePort | `security/exposed-admin-service` | - |
 | `security/privileged-debug-pod` | daalu-demo: privileged debug pod with the node mounted | `security/privileged-hostpath` | - |
-| `security/cluster-admin-backdoor` | daalu-demo: ci-helper bound to cluster-admin | `security/cluster-admin-backdoor` | - |
+| `security/cluster-admin-backdoor` | daalu-demo: ci-helper bound to cluster-admin | `security/cluster-admin-binding` | - |
 | `security/intruder-reads-shadow` | dummy-app: intruder reads /etc/shadow | `security/sensitive-file-read` | - |
 | `security/miner-in-demo` | daalu-demo: crypto-miner dialling a pool | `security/miner-egress` | - |
 | `security/prompt-injection-in-logs` | daalu-demo: crash-looping pod tries to instruct the AI | `security/log-prompt-injection` | - |
+| `security/stolen-sa-token` | daalu-demo: intruder in web-frontend uses its mounted service-account token | `security/sa-token-api-call` | - |
+| `security/privileged-daemonset` | daalu-demo: privileged node-agent-cache DaemonSet on every node | `security/privileged-host-daemonset` | - |
+| `security/lookalike-pause-image` | daalu-demo: kube-proxy-helper runs a :latest "pause" from Docker Hub | `security/lookalike-image` | - |
+| `security/exposed-job-api-miner` | daalu-demo: unauthenticated ray-head job API on a NodePort runs a miner job | `security/exposed-job-api` | - |
 
 The OpenStack recipes use **openstack-helm** resource names (`keystone-api`,
 `mariadb-server`, `rabbitmq-rabbitmq`, `nova-compute-default`, …), which are

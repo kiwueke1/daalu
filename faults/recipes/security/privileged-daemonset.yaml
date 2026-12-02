@@ -1,0 +1,11 @@
+id: privileged-daemonset
+title: 'daalu-demo: privileged node-agent-cache DaemonSet on every node'
+fault: security/privileged-host-daemonset
+params:
+  namespace: daalu-demo
+story: >-
+  A worm with stolen cluster credentials drops a privileged DaemonSet everywhere it
+  can. node-agent-cache looks like a node agent and only sleeps. The next scan
+  raises a "New exposure" alert (privileged-container, host-namespaces,
+  host-path-mount) with the fix proposed.
+episodes: []

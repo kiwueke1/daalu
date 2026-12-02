@@ -1175,7 +1175,8 @@ TOOLS: dict[str, ToolSpec] = {
         name="recent_changes",
         description=(
             "What changed recently: Deployment rollouts (each new revision with its "
-            "image/env/args change), Deployment scaling events, and Argo CD syncs, "
+            "image/env/args change), Deployment scaling events, NetworkPolicies created "
+            "(a new deny policy makes healthy services time out), and Argo CD syncs, "
             "newest first. Call this early — most incidents follow a change."
         ),
         input_schema={
@@ -1405,6 +1406,7 @@ _WRITE_TOOLS = {
     "release_pod_isolation",
     "revoke_cluster_role_binding",
     "apply_default_deny",
+    "delete_network_policy",
 }
 
 

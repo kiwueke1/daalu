@@ -388,3 +388,81 @@ def test_every_generated_fix_passes_the_write_validator() -> None:
     for fx in fixes:
         _, err = kube_tools.validate_write_input(fx["tool"], {**fx["input"], "reason": "close it"})
         assert err is None, (fx, err)
+
+
+# ── NetworkPolicy tools and change context ──────────────────────────────────
+
+
+def _netpol(name: str, ns: str, *, created: str, ingress=None, egress=None, types=("Ingress",), sel=None):
+    spec: dict = {"podSelector": sel or {}, "policyTypes": list(types)}
+    if ingress is not None:
+        spec["ingress"] = ingress
+    if egress is not None:
+        spec["egress"] = egress
+    return {"metadata": {"name": name, "namespace": ns, "creationTimestamp": created}, "spec": spec}
+
+
+def test_describe_network_policy_says_deny_all_in_words() -> None:
+    from daalu_automation.core.security_tools import describe_network_policy
+
+    text = describe_network_policy(_netpol(
+        "db-lockdown", "openstack", created="2026-12-02T10:00:00Z",
+        sel={"matchLabels": {"application": "mariadb"}}, ingress=[]))
+    assert "selects pods {application=mariadb}" in text and "ingress: DENY ALL" in text
+    allow = describe_network_policy(_netpol(
+        "web", "shop", created="2026-12-02T10:00:00Z",
+        ingress=[{"from": [{"podSelector": {"matchLabels": {"app": "api"}}}], "ports": [{"port": 5432}]}]))
+    assert "ingress allowed from pods {app=api} on 5432" in allow
+    egress = describe_network_policy(_netpol("q", "x", created="t", types=("Ingress", "Egress"), ingress=[], egress=[]))
+    assert "egress: DENY ALL" in egress and "DNS" in egress
+
+
+def test_new_network_policy_is_on_the_change_timeline() -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from daalu_automation.core.aiops.change_context import _netpol_lines
+
+    now = datetime.now(tz=timezone.utc)
+    fresh = (now - timedelta(minutes=4)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    old = (now - timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    lines = _netpol_lines(
+        [_netpol("db-lockdown", "openstack", created=fresh, ingress=[],
+                 sel={"matchLabels": {"application": "mariadb"}}),
+         _netpol("old", "openstack", created=old, ingress=[])],
+        since=now - timedelta(hours=24), cluster_wide=True)
+    assert len(lines) == 1
+    assert "NetworkPolicy openstack/db-lockdown created" in lines[0][1]
+    assert "DENY ALL" in lines[0][1]
+
+
+async def test_delete_network_policy_backs_up_and_refuses_quarantine(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from daalu_automation.core import security_tools
+
+    deleted: list[tuple[str, str]] = []
+
+    class Net:
+        def read_namespaced_network_policy(self, name, namespace, **_):
+            return {"metadata": {"name": name, "namespace": namespace, "uid": "u", "resourceVersion": "9"},
+                    "spec": {"podSelector": {}, "policyTypes": ["Ingress"]}}
+
+        def delete_namespaced_network_policy(self, name, namespace, **_):
+            deleted.append((namespace, name))
+
+    core = SimpleNamespace(api_client=SimpleNamespace(sanitize_for_serialization=lambda o: o))
+
+    async def fake_apis(_tid):
+        return core, Net(), None
+
+    monkeypatch.setattr(security_tools, "_apis", fake_apis)
+    out = await security_tools._delete_network_policy(namespace="openstack", name="db-lockdown")
+    assert deleted == [("openstack", "db-lockdown")]
+    assert '"name": "db-lockdown"' in out and '"uid"' not in out and "resourceVersion" not in out
+    refused = await security_tools._delete_network_policy(namespace="x", name="daalu-quarantine-p1")
+    assert refused.startswith("error:") and len(deleted) == 1
+    assert kube_tools.tool_requires_approval("delete_network_policy")
+    assert not kube_tools.tool_requires_approval("list_network_policies")
+    _, err = kube_tools.validate_write_input(
+        "delete_network_policy", {"namespace": "openstack", "name": "db-lockdown", "reason": "restore DB access"})
+    assert err is None

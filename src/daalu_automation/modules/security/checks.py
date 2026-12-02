@@ -37,6 +37,8 @@ SENSITIVE_PORTS = {
     3306: "MySQL", 5432: "PostgreSQL", 6379: "Redis", 9200: "Elasticsearch/OpenSearch",
     27017: "MongoDB", 11211: "memcached", 5601: "Kibana", 8080: "admin / HTTP alt",
     9090: "Prometheus", 3000: "Grafana",
+    # Ray's job API runs submitted code unauthenticated by design (ShadowRay, 2026).
+    8265: "Ray dashboard / job API",
 }
 
 SECRET_ENV_RE = re.compile(

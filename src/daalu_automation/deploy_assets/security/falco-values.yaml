@@ -39,6 +39,17 @@ customRules:
       override:
         priority: replace
 
+    # A workload talking to the API server with its mounted service-account
+    # token is how an intruder in a web pod reads Secrets and spreads (the
+    # 2026 Realm C2 and Rackspace Spot pattern). Falco ships this rule at NOTICE;
+    # raised so the containment playbook isolates the pod. Expect noise from
+    # operators and controllers that legitimately call the API: list them in
+    # Falco's user_known_contact_k8s_api_server_activities macro.
+    - rule: Contact K8S API Server From Container
+      priority: CRITICAL
+      override:
+        priority: replace
+
     # Crypto-miners are how most cluster compromises get paid for, and GPU
     # nodes are the prize. Ports used by common mining pools (stratum).
     - list: daalu_miner_ports

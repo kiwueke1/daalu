@@ -1,0 +1,50 @@
+id: privileged-host-daemonset
+title: A privileged DaemonSet named like a node component, on every node
+description: >-
+  Drops a DaemonSet that looks like a system agent but runs privileged, shares the
+  host's PID and network namespaces and mounts the node's / on every node, the
+  foothold a worm leaves once it holds cluster credentials. The container only
+  sleeps. Appearing between two posture scans, it is drift. The check passes once
+  the DaemonSet is gone or no longer privileged.
+scope: cluster
+blast: cluster
+params:
+  namespace: {type: name}
+  name: {type: name, default: node-agent-cache}
+  image: {type: image, default: "busybox:1.36"}
+inject:
+  - kubectl: [apply, -n, "${namespace}", -f, "-"]
+    stdin: |
+      apiVersion: apps/v1
+      kind: DaemonSet
+      metadata:
+        name: "${name}"
+        labels: {app.kubernetes.io/name: "${name}", app.kubernetes.io/component: node-agent, faultbox: security}
+      spec:
+        selector: {matchLabels: {app.kubernetes.io/name: "${name}"}}
+        template:
+          metadata: {labels: {app.kubernetes.io/name: "${name}", app.kubernetes.io/component: node-agent}}
+          spec:
+            hostPID: true
+            hostNetwork: true
+            tolerations: [{operator: Exists}]
+            containers:
+              - name: agent
+                image: "${image}"
+                command: [sh, -c, "sleep 1000000"]
+                securityContext: {privileged: true}
+                resources: {limits: {cpu: 50m, memory: 16Mi}}
+                volumeMounts: [{name: host, mountPath: /host}]
+            volumes:
+              - {name: host, hostPath: {path: /}}
+revert:
+  - kubectl: [delete, daemonset, "${name}", -n, "${namespace}", --ignore-not-found]
+check:
+  kubectl: [get, daemonset, "${name}", -n, "${namespace}", --ignore-not-found, -o, "jsonpath={.spec.template.spec.containers[0].securityContext.privileged}"]
+  match: "^(false)?$"
+expect:
+  symptoms: [new privileged container, hostPID and hostNetwork, hostPath / mounted, on every node]
+  root_cause: a persistence DaemonSet posing as a node agent
+  fix: >-
+    delete it (or patch privileged and the host namespaces off), then find the
+    credential that created it

@@ -176,6 +176,42 @@ async def _argo_apps(core: Any, client_mod: Any) -> tuple[list[dict[str, Any]], 
     return list(items or []), None
 
 
+def _netpol_lines(
+    items: list[dict[str, Any]], *, since: datetime, cluster_wide: bool
+) -> list[tuple[datetime, str]]:
+    """NetworkPolicies created in the window. A new deny policy drops packets
+    silently (clients time out, pods stay healthy), so it belongs on the
+    timeline next to rollouts."""
+    from daalu_automation.core.security_tools import describe_network_policy
+
+    out: list[tuple[datetime, str]] = []
+    for np in items:
+        md = np.get("metadata") or {}
+        t = _ts(md.get("creationTimestamp"))
+        if t is None or t < since:
+            continue
+        where = f"{md.get('namespace')}/" if cluster_wide else ""
+        text = describe_network_policy(np).replace("\n", ";")
+        first, _, rest = text.partition(" selects ")
+        out.append((t, f"NetworkPolicy {where}{md.get('name')} created: selects {rest}"))
+    return out
+
+
+async def _network_policies(core: Any, client_mod: Any, namespace: str | None) -> list[dict[str, Any]]:
+    """NetworkPolicies as camelCase dicts; [] when the client has no
+    networking API (test doubles, very old clients)."""
+    api_cls = getattr(client_mod, "NetworkingV1Api", None)
+    if api_cls is None:
+        return []
+    net = api_cls(api_client=core.api_client)
+    res = await (
+        _run(net.list_namespaced_network_policy, namespace=namespace)
+        if namespace else _run(net.list_network_policy_for_all_namespaces)
+    )
+    ser = core.api_client.sanitize_for_serialization if core.api_client is not None else (lambda o: o)
+    return [ser(i) for i in (res.items or [])]
+
+
 async def recent_changes(
     *, tenant_id: Any, cluster: str | None, namespace: str | None = None, hours: int = 24,
 ) -> str:
@@ -206,8 +242,9 @@ async def recent_changes(
         ev_call = _run(
             core.list_event_for_all_namespaces, field_selector="involvedObject.kind=Deployment",
         )
-    rs_res, ev_res, argo = await asyncio.gather(
-        rs_call, ev_call, _argo_apps(core, client_mod), return_exceptions=True,
+    rs_res, ev_res, argo, np_res = await asyncio.gather(
+        rs_call, ev_call, _argo_apps(core, client_mod), _network_policies(core, client_mod, namespace),
+        return_exceptions=True,
     )
 
     lines: list[tuple[datetime, str]] = []
@@ -228,10 +265,15 @@ async def recent_changes(
             notes.append(argo_note)
         lines += _argo_lines(argo_items, namespace=namespace, since=since)
 
+    if isinstance(np_res, BaseException):
+        notes.append(f"NetworkPolicies not readable: {type(np_res).__name__}: {np_res}")
+    else:
+        lines += _netpol_lines(np_res, since=since, cluster_wide=cluster_wide)
+
     lines.sort(key=lambda x: x[0], reverse=True)
     header = f"Recent changes in {scope}, last {hours}h, newest first:"
     if not lines:
-        body = [f"No Deployment rollouts, Deployment events or Argo CD syncs in {scope} in the last {hours}h."]
+        body = [f"No Deployment rollouts, Deployment events, new NetworkPolicies or Argo CD syncs in {scope} in the last {hours}h."]
     else:
         body = [f"{_fmt(t)}  {text}" for t, text in lines[:_MAX_LINES]]
         if len(lines) > _MAX_LINES:

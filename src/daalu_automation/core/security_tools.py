@@ -180,6 +180,102 @@ async def _apply_default_deny(
     )
 
 
+def _peer_text(peers: list[dict[str, Any]] | None) -> str:
+    if not peers:
+        return "nobody"
+    out = []
+    for p in peers:
+        bits = []
+        if "podSelector" in p:
+            bits.append(f"pods {_selector_text(p['podSelector'])}")
+        if "namespaceSelector" in p:
+            bits.append(f"namespaces {_selector_text(p['namespaceSelector'])}")
+        if "ipBlock" in p:
+            bits.append(f"ip {p['ipBlock'].get('cidr', '?')}")
+        out.append(" in ".join(bits) or "anyone")
+    return ", ".join(out)
+
+
+def _selector_text(sel: dict[str, Any] | None) -> str:
+    labels = (sel or {}).get("matchLabels") or {}
+    exprs = (sel or {}).get("matchExpressions") or []
+    if not labels and not exprs:
+        return "(all)"
+    parts = [f"{k}={v}" for k, v in sorted(labels.items())]
+    parts += [f"{e.get('key')} {e.get('operator')} {e.get('values', [])}" for e in exprs]
+    return "{" + ", ".join(parts) + "}"
+
+
+def describe_network_policy(np: dict[str, Any]) -> str:
+    """One paragraph per policy: what it selects and what it lets through.
+    Pure (camelCase dict in), so it is unit-testable."""
+    md, spec = np.get("metadata") or {}, np.get("spec") or {}
+    types = spec.get("policyTypes") or ["Ingress"]
+    lines = [
+        f"{md.get('namespace', '')}/{md.get('name', '')} (created {md.get('creationTimestamp', '?')})"
+        f" selects pods {_selector_text(spec.get('podSelector'))}; types {','.join(types)}"
+    ]
+    if "Ingress" in types:
+        rules = spec.get("ingress") or []
+        if not rules:
+            lines.append("  ingress: DENY ALL (no rule allows anything in)")
+        for r in rules:
+            ports = ",".join(str(p.get("port", "*")) for p in r.get("ports") or []) or "all ports"
+            lines.append(f"  ingress allowed from {_peer_text(r.get('from')) if r.get('from') else 'anyone'} on {ports}")
+    if "Egress" in types:
+        rules = spec.get("egress") or []
+        if not rules:
+            lines.append("  egress: DENY ALL (no rule allows anything out, including DNS)")
+        for r in rules:
+            ports = ",".join(str(p.get("port", "*")) for p in r.get("ports") or []) or "all ports"
+            lines.append(f"  egress allowed to {_peer_text(r.get('to')) if r.get('to') else 'anyone'} on {ports}")
+    managed = (md.get("labels") or {}).get("app.kubernetes.io/managed-by")
+    if managed:
+        lines.append(f"  managed by: {managed}")
+    return "\n".join(lines)
+
+
+async def _list_network_policies(
+    *, namespace: str | None = None, _tenant_id: uuid.UUID | None = None
+) -> str:
+    from daalu_automation.core.kube_tools import _run
+
+    core, net, _rbac = await _apis(_tenant_id)
+    if namespace:
+        res = await _run(net.list_namespaced_network_policy, namespace=namespace)
+    else:
+        res = await _run(net.list_network_policy_for_all_namespaces)
+    items = [core.api_client.sanitize_for_serialization(i) for i in res.items or []]
+    if not items:
+        scope = f"namespace {namespace}" if namespace else "the cluster"
+        return f"no NetworkPolicies in {scope}: every pod accepts traffic from every pod"
+    items.sort(key=lambda i: (i.get("metadata") or {}).get("creationTimestamp", ""), reverse=True)
+    return "NetworkPolicies, newest first:\n" + "\n".join(describe_network_policy(i) for i in items[:50])
+
+
+async def _delete_network_policy(
+    *, namespace: str, name: str, _tenant_id: uuid.UUID | None = None
+) -> str:
+    from daalu_automation.core.kube_tools import _run
+
+    if name.startswith("daalu-quarantine-"):
+        return (
+            f"error: {name} is a quarantine policy from isolate_pod; use release_pod_isolation "
+            "so the pod's quarantine label is removed too"
+        )
+    core, net, _rbac = await _apis(_tenant_id)
+    obj = await _run(net.read_namespaced_network_policy, name=name, namespace=namespace)
+    backup = core.api_client.sanitize_for_serialization(obj)
+    for k in ("resourceVersion", "uid", "creationTimestamp", "managedFields", "generation"):
+        (backup.get("metadata") or {}).pop(k, None)
+    await _run(net.delete_namespaced_network_policy, name=name, namespace=namespace)
+    return (
+        f"deleted NetworkPolicy {namespace}/{name}; traffic it blocked flows again. "
+        "Backup (re-apply with kubectl apply -f to undo):\n"
+        + json.dumps(backup, indent=2, sort_keys=True)
+    )
+
+
 async def _list_security_findings(
     *,
     namespace: str | None = None,
@@ -264,6 +360,33 @@ def tool_specs() -> dict[str, dict[str, Any]]:
                 "required": ["namespace"],
             },
             "handler": _apply_default_deny,
+            "requires_approval": True,
+        },
+        "list_network_policies": {
+            "description": (
+                "List NetworkPolicies (newest first) with what each selects and what it "
+                "allows or denies, in plain words. Use it when connections TIME OUT between "
+                "healthy pods (a deny policy drops packets silently), and after any "
+                "security hardening change."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {"namespace": {"type": "string", "description": "Omit for all namespaces."}},
+            },
+            "handler": _list_network_policies,
+        },
+        "delete_network_policy": {
+            "description": (
+                "Delete one NetworkPolicy (e.g. a deny policy that cut a service off from its "
+                "database). The result contains a backup to re-apply. Refuses Daalu's "
+                "quarantine policies (use release_pod_isolation)."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {"namespace": {"type": "string"}, "name": {"type": "string"}},
+                "required": ["namespace", "name"],
+            },
+            "handler": _delete_network_policy,
             "requires_approval": True,
         },
         "list_security_findings": {

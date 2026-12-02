@@ -1,4 +1,4 @@
-id: cluster-admin-backdoor
+id: cluster-admin-binding
 title: Bind a new service account to cluster-admin (persistence backdoor)
 description: >-
   Creates a service account and a ClusterRoleBinding giving it cluster-admin, the

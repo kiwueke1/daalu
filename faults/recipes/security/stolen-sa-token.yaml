@@ -1,0 +1,13 @@
+id: stolen-sa-token
+title: 'daalu-demo: intruder in web-frontend uses its mounted service-account token'
+fault: security/sa-token-api-call
+params:
+  namespace: daalu-demo
+story: >-
+  A web app is the way in, the mounted service-account token is the way through.
+  An intruder in web-frontend reads the token and lists Secrets through the API
+  server. Falco's "Contact K8S API Server From Container" (CRITICAL in Daalu's
+  values) should fire and the containment playbook isolate the pod; the scan reports
+  sa-token-automount. The binding is cluster-wide on purpose: the scanner only flags
+  tokens of accounts with a ClusterRoleBinding. Only the HTTP status is printed.
+episodes: []

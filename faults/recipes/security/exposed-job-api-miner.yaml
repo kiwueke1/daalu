@@ -1,0 +1,12 @@
+id: exposed-job-api-miner
+title: 'daalu-demo: unauthenticated ray-head job API on a NodePort runs a miner job'
+fault: security/exposed-job-api
+params:
+  namespace: daalu-demo
+story: >-
+  An exposed GPU job API is remote code execution by design; the submitted job lists
+  the GPUs, then mines. A busybox stand-in serves port 8265 on a NodePort and its
+  "job" dials 192.0.2.77:3333 (TEST-NET, never answers). Expected: exposed-service
+  (high) and Falco's mining-pool rule, then isolate_pod. Daalu does not compare GPU
+  power with reported utilisation.
+episodes: []

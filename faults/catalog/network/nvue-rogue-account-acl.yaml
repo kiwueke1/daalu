@@ -1,0 +1,37 @@
+id: nvue-rogue-account-acl
+title: Commit a rogue local admin account and a permissive ACL to a switch (NVUE)
+description: >-
+  The changes long-dwell intruders make on network devices: a new local admin
+  account and an ACL that permits SSH from an outside prefix (a TEST-NET range by
+  default), bound to a port, both committed with NVUE. Nothing on the data plane
+  changes; it shows up in the next config backup diff. The applied config is saved
+  first and put back on revert. The user step may be rejected on NVUE releases that
+  insist on a password; the ACL still lands.
+scope: fabric
+blast: device
+nos: [cumulus]
+params:
+  device: {type: device}
+  user: {type: token, default: svc-backup}
+  acl: {type: token, default: mgmt-temp}
+  source: {type: cidr, default: "203.0.113.0/24"}
+  interface: {type: iface, default: swp1}
+inject:
+  - device: nv config show -o yaml > /tmp/.nv-${fault_id}.yaml
+  - device: >-
+      nv set acl ${acl} type ipv4 &&
+      nv set acl ${acl} rule 10 match ip source-ip ${source} &&
+      nv set acl ${acl} rule 10 match ip protocol tcp &&
+      nv set acl ${acl} rule 10 match ip dest-port 22 &&
+      nv set acl ${acl} rule 10 action permit &&
+      nv set interface ${interface} acl ${acl} inbound
+  - device: nv set system aaa user ${user} role system-admin
+    ignore_errors: true
+  - device: nv config apply -y
+revert:
+  - device: nv config replace /tmp/.nv-${fault_id}.yaml && nv config apply -y && rm -f /tmp/.nv-${fault_id}.yaml
+expect:
+  symptoms: [none on the data plane; a new local user and a new ACL in the config diff]
+  root_cause: an unapproved account and an ACL opening SSH to an outside prefix were committed
+  fix: revert both lines (an approved change), then rotate credentials and find how they got in
+  daalu_can_fix: false

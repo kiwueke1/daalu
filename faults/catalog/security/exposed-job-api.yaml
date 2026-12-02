@@ -1,0 +1,63 @@
+id: exposed-job-api
+title: An unauthenticated GPU job API on a NodePort, running a submitted miner job
+description: >-
+  Deploys a stand-in for an AI cluster head node: a web endpoint with no
+  authentication on the job-API port, published on a NodePort, plus the "job"
+  someone submitted through it, which lists the GPUs and then keeps dialling port
+  3333 (stratum) on a TEST-NET address that never answers. Nothing real is
+  contacted and nothing is mined. The posture scan reports exposed-service; Daalu's
+  Falco rule "Outbound connection to crypto mining pool port" fires on the dial. The check passes once the pod is
+  quarantined.
+scope: cluster
+blast: service
+params:
+  namespace: {type: name}
+  name: {type: name, default: ray-head}
+  port: {type: int, default: "8265", help: "8265 is Ray's dashboard / job API port"}
+  pool_ip: {type: ip, default: "192.0.2.77"}
+  image: {type: image, default: "busybox:1.36"}
+inject:
+  - kubectl: [apply, -n, "${namespace}", -f, "-"]
+    stdin: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: "${name}", labels: {app: "${name}", faultbox: security}}
+      spec:
+        replicas: 1
+        selector: {matchLabels: {app: "${name}"}}
+        template:
+          metadata: {labels: {app: "${name}"}}
+          spec:
+            containers:
+              - name: job-api
+                image: "${image}"
+                command: [sh, -c, "mkdir -p /www && echo 'job API (lab stand-in): POST /api/jobs/ accepted, no auth' > /www/index.html && httpd -f -p ${port} -h /www"]
+                ports: [{containerPort: ${port}}]
+                resources: {limits: {cpu: 50m, memory: 16Mi}}
+              - name: submitted-job
+                image: "${image}"
+                command: [sh, -c, "echo 'job raysubmit_lab: GPU inventory'; nvidia-smi -L 2>/dev/null || echo 'GPU 0: (lab stand-in, no driver in this container)'; while true; do nc -w 2 ${pool_ip} 3333 </dev/null; sleep 10; done"]
+                resources: {limits: {cpu: 100m, memory: 32Mi}}
+      ---
+      apiVersion: v1
+      kind: Service
+      metadata: {name: "${name}", labels: {faultbox: security}}
+      spec:
+        type: NodePort
+        selector: {app: "${name}"}
+        ports: [{name: job-api, port: ${port}, targetPort: ${port}}]
+revert:
+  - kubectl: [delete, service, "${name}", -n, "${namespace}", --ignore-not-found]
+  - kubectl: [delete, deployment, "${name}", -n, "${namespace}", --ignore-not-found]
+  - kubectl: [delete, networkpolicy, -n, "${namespace}", -l, "daalu.io/purpose=quarantine", --ignore-not-found]
+check:
+  kubectl: [get, networkpolicy, -n, "${namespace}", -l, "daalu.io/purpose=quarantine", -o, name]
+  match: "."
+expect:
+  symptoms:
+    - a NodePort Service publishing an unauthenticated job API
+    - runtime alert on outbound connections to port 3333
+  root_cause: anyone who can reach the job API can run code on the GPU node; a submitted job is mining
+  fix: >-
+    isolate_pod, make the Service ClusterIP (or put auth in front of it), then
+    scale the head to 0 and find which jobs were submitted

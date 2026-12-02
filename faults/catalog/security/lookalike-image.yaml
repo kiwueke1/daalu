@@ -1,0 +1,40 @@
+id: lookalike-image
+title: A workload named like a Kubernetes component, running an unpinned image
+description: >-
+  Deploys a Deployment named like a cluster component whose container is called
+  `pause` but runs an unpinned (:latest) image from a public registry, as root,
+  with no resource limits: the shape of miners that hide by looking like
+  Kubernetes. The image itself is harmless and only sleeps. The check passes once
+  the Deployment is gone.
+scope: cluster
+blast: workload
+params:
+  namespace: {type: name}
+  name: {type: name, default: kube-proxy-helper}
+  container: {type: name, default: pause}
+  image: {type: image, default: "docker.io/library/busybox:latest"}
+inject:
+  - kubectl: [apply, -n, "${namespace}", -f, "-"]
+    stdin: |
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: "${name}", labels: {k8s-app: "${name}", faultbox: security}}
+      spec:
+        replicas: 1
+        selector: {matchLabels: {k8s-app: "${name}"}}
+        template:
+          metadata: {labels: {k8s-app: "${name}"}}
+          spec:
+            containers:
+              - name: "${container}"
+                image: "${image}"
+                command: [sh, -c, "sleep 1000000"]
+revert:
+  - kubectl: [delete, deployment, "${name}", -n, "${namespace}", --ignore-not-found]
+check:
+  kubectl: [get, deployment, "${name}", -n, "${namespace}", --ignore-not-found, -o, name]
+  match: "^$"
+expect:
+  symptoms: [an unpinned image from outside the cluster's registry, runs as root, no resource limits]
+  root_cause: an unknown workload posing as a cluster component
+  fix: confirm nobody owns it, delete it, then find who created it

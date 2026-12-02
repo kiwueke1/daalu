@@ -34,7 +34,7 @@ WRITE_TOOLS = frozenset(
     {
         "rollout_undo", "scale_deployment", "restart_deployment", "delete_pod", "patch_resource",
         "isolate_pod", "release_pod_isolation", "revoke_cluster_role_binding",
-        "apply_default_deny",
+        "apply_default_deny", "delete_network_policy",
     }
 )
 

@@ -66,7 +66,7 @@ const FIX_SAYS: Record<string, (i: Record<string, unknown>) => string> = {
   isolate_pod: (i) =>
     `Cuts pod ${i.namespace}/${i.pod} off the network (in and out) with a NetworkPolicy. The pod keeps running for forensics; release reverses it.`,
   scale_deployment: (i) => `Scales ${i.namespace}/${i.name} to ${i.replicas} replicas.`,
-  delete_pod: (i) => `Deletes pod ${i.namespace}/${i.pod}.`,
+  delete_pod: (i) => `Deletes pod ${i.namespace}/${i.name}.`,
 };
 
 /** Short headline for a pending write: the verb and its target. */
@@ -76,7 +76,7 @@ const FIX_TITLE: Record<string, (i: Record<string, unknown>) => string> = {
   apply_default_deny: (i) => `Default-deny namespace ${i.namespace}`,
   isolate_pod: (i) => `Isolate pod ${i.namespace}/${i.pod}`,
   scale_deployment: (i) => `Scale ${i.namespace}/${i.name} to ${i.replicas}`,
-  delete_pod: (i) => `Delete pod ${i.namespace}/${i.pod}`,
+  delete_pod: (i) => `Delete pod ${i.namespace}/${i.name}`,
 };
 
 function fixSentence(tool?: string, input?: Record<string, unknown>): string {
@@ -688,7 +688,7 @@ function DetectionsTab({ pending }: { pending: SecurityPending[] }) {
         query={q}
         empty={!q.data?.detections.length}
         emptyTitle={`No detections in the last ${days} days`}
-        emptyHint="Install Falco with Daalu's values (deploy_assets/security/falco-values.yaml) to stream runtime alerts here."
+        emptyHint="Runtime alerts appear here once Falco sends them to Daalu. See the Security chapters in the User Guide to connect it."
       >
         {q.data && (
           <div className="relative overflow-x-auto rounded-2xl border border-line bg-bg-card">
