@@ -32,8 +32,12 @@ logger = structlog.get_logger(__name__)
 
 
 async def collect_inventory(tenant_id: uuid.UUID | None, cluster: str = "") -> checks.Inventory:
-    """Read every object the checks need. A list the API refuses (RBAC) is
-    left empty and logged, so one missing permission doesn't void the scan."""
+    """Read every object the checks need.
+
+    Raises :class:`InventoryIncomplete` if any list fails (cluster unreachable,
+    a permission missing). A partial inventory must not be scored: an empty
+    list looks like "nothing wrong", so an unreachable cluster would score 100,
+    become the baseline, and resolve every finding of the missing kinds."""
     from daalu_automation.core.kube_tools import _run, _tenant_kube_or_default
 
     core, apps, client = await _tenant_kube_or_default(tenant_id, cluster or None)
@@ -53,13 +57,37 @@ async def collect_inventory(tenant_id: uuid.UUID | None, cluster: str = "") -> c
         "cluster_role_bindings": rbac.list_cluster_role_binding,
         "network_policies": net.list_network_policy_for_all_namespaces,
     }
+    failed: dict[str, str] = {}
     for attr, fn in calls.items():
         try:
             resp = await _run(fn)
             setattr(inv, attr, api.sanitize_for_serialization(resp).get("items") or [])
         except Exception as e:  # noqa: BLE001
+            failed[attr] = str(e)
             logger.warning("security.inventory_partial", kind=attr, cluster=cluster, error=str(e))
+            if getattr(e, "status", None) is None and len(failed) == 1:
+                # No HTTP status = no answer at all (tunnel down, timeout):
+                # the remaining lists would only wait for the same timeout.
+                break
+    if not failed and not inv.namespaces:
+        # Every cluster has namespaces; an empty answer means we can't see it.
+        failed["namespaces"] = "the API returned no namespaces"
+    if failed:
+        raise InventoryIncomplete(failed)
     return inv
+
+
+class InventoryIncomplete(Exception):
+    """Some kinds couldn't be listed; the scan is recorded as an error and no
+    finding is opened, resolved or scored."""
+
+    def __init__(self, failed: dict[str, str]) -> None:
+        self.failed = failed
+        first = next(iter(failed.values()))
+        super().__init__(
+            f"could not read {', '.join(failed)} from the cluster, so nothing was scored "
+            f"(first error: {first[:300]})"
+        )
 
 
 async def _tenant_system_namespaces(db: Any, tenant_id: uuid.UUID) -> frozenset[str]:
@@ -187,6 +215,7 @@ async def scan_cluster(tenant_id: uuid.UUID, cluster: str = "") -> Any:
         db.add(scan)
         await db.commit()
         await db.refresh(scan)
+        scan_id = scan.id  # rollback expires the row; keep the id for the error path
         try:
             inv = await collect_inventory(tenant_id, cluster)
             inv.system_namespaces = await _tenant_system_namespaces(db, tenant_id)
@@ -207,7 +236,7 @@ async def scan_cluster(tenant_id: uuid.UUID, cluster: str = "") -> Any:
             await db.commit()
         except Exception as e:  # noqa: BLE001
             await db.rollback()
-            scan = await db.get(SecurityScan, scan.id)
+            scan = await db.get(SecurityScan, scan_id)
             scan.status = "error"
             scan.error = str(e)[:2000]
             scan.finished_at = datetime.now(tz=timezone.utc)

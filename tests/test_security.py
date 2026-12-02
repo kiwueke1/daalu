@@ -466,3 +466,97 @@ async def test_delete_network_policy_backs_up_and_refuses_quarantine(monkeypatch
     _, err = kube_tools.validate_write_input(
         "delete_network_policy", {"namespace": "openstack", "name": "db-lockdown", "reason": "restore DB access"})
     assert err is None
+
+
+# ── an unreachable cluster is an error, never a clean scan ──────────────────
+
+
+class _Unreachable(Exception):
+    """Like urllib3's MaxRetryError: no HTTP status."""
+
+
+def _fake_kube_down(monkeypatch, *, failing: set[str], status: int | None = None) -> list[str]:
+    """Patch the kube client so the listed calls fail; record what was called."""
+    from types import SimpleNamespace
+
+    called: list[str] = []
+
+    def lister(name: str):
+        def fn(**_):
+            called.append(name)
+            if name in failing:
+                err = _Unreachable("HTTPSConnectionPool(host='10.200.0.3', port=6443): Max retries exceeded")
+                if status is not None:
+                    err.status = status
+                raise err
+            return {"items": []}
+        return fn
+
+    core = SimpleNamespace(
+        api_client=SimpleNamespace(sanitize_for_serialization=lambda o: o),
+        list_namespace=lister("namespaces"), list_pod_for_all_namespaces=lister("pods"),
+        list_service_for_all_namespaces=lister("services"),
+    )
+    apps = SimpleNamespace(
+        list_deployment_for_all_namespaces=lister("deployments"),
+        list_stateful_set_for_all_namespaces=lister("statefulsets"),
+        list_daemon_set_for_all_namespaces=lister("daemonsets"),
+    )
+    client = SimpleNamespace(
+        RbacAuthorizationV1Api=lambda api_client=None: SimpleNamespace(
+            list_cluster_role=lister("cluster_roles"), list_cluster_role_binding=lister("cluster_role_bindings")),
+        NetworkingV1Api=lambda api_client=None: SimpleNamespace(
+            list_network_policy_for_all_namespaces=lister("network_policies")),
+    )
+
+    async def fake(_tid, _cluster=None):
+        return core, apps, client
+
+    monkeypatch.setattr(kube_tools, "_tenant_kube_or_default", fake)
+    return called
+
+
+async def test_unreachable_cluster_fails_fast_instead_of_scoring_100(monkeypatch) -> None:
+    from daalu_automation.modules.security import scanner
+
+    all_kinds = {"namespaces", "pods", "services", "deployments", "statefulsets", "daemonsets",
+                 "cluster_roles", "cluster_role_bindings", "network_policies"}
+    called = _fake_kube_down(monkeypatch, failing=all_kinds)
+    with pytest.raises(scanner.InventoryIncomplete) as exc:
+        await scanner.collect_inventory(None, "lab")
+    assert called == ["namespaces"]  # no answer at all: don't wait for 8 more timeouts
+    assert "nothing was scored" in str(exc.value)
+
+
+async def test_one_forbidden_list_still_voids_the_scan(monkeypatch) -> None:
+    from daalu_automation.modules.security import scanner
+
+    called = _fake_kube_down(monkeypatch, failing={"cluster_role_bindings"}, status=403)
+    with pytest.raises(scanner.InventoryIncomplete) as exc:
+        await scanner.collect_inventory(None, "lab")
+    assert exc.value.failed.keys() == {"cluster_role_bindings"} and len(called) == 9
+
+
+async def test_failed_scan_keeps_findings_and_records_the_error(db, seeded, monkeypatch) -> None:
+    from daalu_automation.models import SecurityFinding
+    from daalu_automation.modules.security import scanner
+
+    tid = seeded.tenant_a_id
+    await scanner.apply_findings(db, tenant_id=tid, cluster="lab",
+                                 found=checks.run_checks(checks.Inventory(services=[svc("dash", port=8001)])))
+    await db.commit()
+    _fake_kube_down(monkeypatch, failing={"namespaces"})
+    scan = await scanner.scan_cluster(tid, "lab")
+    assert scan.status == "error" and "could not read namespaces" in scan.error
+    rows = (await db.execute(select(SecurityFinding).where(SecurityFinding.tenant_id == tid))).scalars().all()
+    await db.refresh(rows[0])
+    assert [r.status for r in rows] == ["open"]  # not resolved by an empty read
+
+
+async def test_a_cluster_with_no_namespaces_is_unreadable(monkeypatch) -> None:
+    from daalu_automation.modules.security import scanner
+
+    _fake_kube_down(monkeypatch, failing=set())  # every list answers, all empty
+    with pytest.raises(scanner.InventoryIncomplete) as exc:
+        await scanner.collect_inventory(None, "lab")
+    assert exc.value.failed == {"namespaces": "the API returned no namespaces"}
