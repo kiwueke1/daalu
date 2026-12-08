@@ -2,11 +2,12 @@
 
 import { Suspense } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, RefreshCw } from "lucide-react";
 import { api, type Alert } from "@/lib/api";
 import { AlertTile } from "@/components/alerts/alert-tile";
 import { TabBar, TabPanel, useUrlTab } from "@/components/ui/tabs";
 import { LoadState } from "@/components/ui/load-state";
+import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { errorText } from "@/lib/errors";
 
@@ -82,20 +83,48 @@ function AlertsPageInner() {
     onError: (e) => toast.error(errorText(e)),
   });
 
+  // Daalu polls Prometheus every couple of minutes; this pulls now. New
+  // alerts are triaged before they land, so refetch a few times after.
+  const check = useMutation({
+    mutationFn: () => api.alerts.checkNow(),
+    onSuccess: ({ firing }) => {
+      qc.invalidateQueries({ queryKey: ["alerts"] });
+      for (const ms of [3_000, 8_000, 15_000]) {
+        setTimeout(() => qc.invalidateQueries({ queryKey: ["alerts"] }), ms);
+      }
+      toast.success(
+        firing === 0
+          ? "Checked Prometheus: nothing is firing. Alerts that cleared are being resolved."
+          : `Checked Prometheus: ${firing} firing. New ones appear here in a few seconds, once triaged.`
+      );
+    },
+    onError: (e) => toast.error(errorText(e)),
+  });
+
   const openCount = openQ.data?.length;
   const openCritical = (openQ.data ?? []).filter((a) => a.severity === "critical").length;
   const items = sortAlerts(q.data ?? []);
 
   return (
     <div className="space-y-6 max-w-[1200px]">
-      <div>
-        <h1 className="text-2xl font-semibold flex items-center gap-2">
-          <AlertTriangle aria-hidden className="h-5 w-5 text-accent" /> Alerts
-        </h1>
-        <p className="text-muted text-sm mt-1">
-          Problems Daalu picked out of your event stream, most severe first.
-          Open one to see the investigation and the proposed fix.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold flex items-center gap-2">
+            <AlertTriangle aria-hidden className="h-5 w-5 text-accent" /> Alerts
+          </h1>
+          <p className="text-muted text-sm mt-1">
+            Problems Daalu picked out of your event stream, most severe first.
+            Open one to see the investigation and the proposed fix.
+          </p>
+        </div>
+        <Button
+          icon={<RefreshCw aria-hidden className={check.isPending ? "h-4 w-4 animate-spin" : "h-4 w-4"} />}
+          onClick={() => check.mutate()}
+          disabled={check.isPending}
+          title="Daalu checks Prometheus every 2 minutes. This checks now: new problems are added and cleared ones resolved."
+        >
+          Check for alerts now
+        </Button>
       </div>
 
       <TabBar

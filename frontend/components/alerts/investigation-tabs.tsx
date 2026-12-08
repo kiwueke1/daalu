@@ -388,13 +388,14 @@ function RemediationWorkflow({
         <ApprovalCard alert={alert} pendingWrites={pendingWrites} messages={messages} />
       )}
 
-      {/* Heuristic guardrail: the agent sometimes writes "click Approve" in
-       *  the plan but forgets to emit the matching tool_use, leaving the
+      {/* Guardrail: the agent sometimes lists System steps (or writes "click
+       *  Approve") without emitting the matching tool_use, leaving the
        *  operator hunting for a button that can't exist. */}
       {pendingWrites.length === 0 &&
         executedWrites.length === 0 &&
         plan &&
-        /\bapprov(e|al)\b/i.test(plan) && (
+        (steps.items.some((s) => s.tag === "system") ||
+          /\bapprov(e|al)\b/i.test(plan)) && (
           <div
             className="rounded-xl p-3 text-[12px]"
             style={{
@@ -406,10 +407,10 @@ function RemediationWorkflow({
             <div className="flex items-start gap-2">
               <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
               <span>
-                The workflow references an Approve step, but the agent didn't
-                queue a matching action, so there is nothing to run from here.
-                Hit <strong>Re-triage</strong> to regenerate it, or run the
-                steps' commands yourself.
+                The agent didn't queue the System steps as actions, so there is
+                nothing to approve yet. Ask the <strong>Remediation copilot</strong>{" "}
+                to queue the step you want (for example &ldquo;queue step 1&rdquo;),
+                hit <strong>Re-triage</strong>, or run the commands yourself.
               </span>
             </div>
           </div>

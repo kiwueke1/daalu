@@ -14,6 +14,7 @@ the worker bootstrap and by the Agents page.
 from __future__ import annotations
 
 import abc
+import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -21,7 +22,7 @@ from datetime import datetime, timezone
 
 import structlog
 
-from daalu_automation.config import DEFAULT_TENANT_ID
+from daalu_automation.config import DEFAULT_TENANT_ID, get_settings
 from daalu_automation.core.events import EventEnvelope, subscribe
 
 logger = structlog.get_logger(__name__)
@@ -59,7 +60,29 @@ class Agent(abc.ABC):
         """Main loop — call from a Celery worker / k8s deployment."""
         consumer = f"{self.descriptor.name}-{uuid.uuid4().hex[:8]}"
         self.log.info("agent.starting", consumer=consumer)
-        async for _stream_id, event in subscribe(consumer):
+        # The agent runs as a background task whose exception nobody reads
+        # until shutdown, so an escaping error (Redis not up yet when the pod
+        # starts, a dropped connection) used to end it silently: the pod stayed
+        # Running and no alert was ever created. Log it and reconnect instead.
+        while True:
+            try:
+                await self._consume(consumer)
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                self.log.exception("agent.subscribe_failed", consumer=consumer)
+                await asyncio.sleep(5)
+
+    async def _consume(self, consumer: str) -> None:
+        # One consumer group per agent: inside a group Redis hands each event
+        # to just one consumer, so agents sharing a group split the stream
+        # between them and each silently skips the events the other got (the
+        # security agent was swallowing infra.alert.* events). Replicas of the
+        # same agent still share their group, which is what spreads the load.
+        base = get_settings().event_stream_group
+        async for _stream_id, event in subscribe(
+            consumer, group=f"{base}.{self.descriptor.name}", seed_from_group=base,
+        ):
             if not self.should_handle(event):
                 continue
             # Daalu Private: skip tenants that opted into edge-agents.

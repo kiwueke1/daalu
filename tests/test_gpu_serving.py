@@ -25,7 +25,7 @@ async def test_reports_the_rendered_stack_and_hides_disconnected(client, db, see
     assert body["hf_model"] == "Qwen/Qwen3.6-35B-A3B-FP8"
     assert body["quantization"] == "fp8"  # inferred from the FP8 checkpoint
     assert body["gpu_memory_utilization"] == 0.85  # catalog value, no override
-    assert body["context_len"] == 32768 and body["tool_calling"] is True
+    assert body["context_len"] == 65536 and body["tool_calling"] is True
     assert body["engine"] == "vllm" and body["image"].startswith("vllm/vllm-openai:")
     assert (body["node"], body["gpu_class"], body["namespace"]) == ("gpu-node-1", "ada-48", "daalu")
 

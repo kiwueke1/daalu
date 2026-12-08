@@ -365,3 +365,76 @@ async def test_summary_requested_when_write_queued_without_one(
         await db.execute(select(AlertAction).where(AlertAction.alert_id == alert.id))
     ).scalars().all()
     assert [a.tool_name for a in actions] == ["rollout_undo"]
+
+
+# ── a long read-only investigation still ends with an approvable fix ────
+
+
+@pytest.mark.asyncio(loop_scope="session")
+async def test_wrap_up_turn_offers_only_write_tools_and_queues_the_fix(
+    db, seeded, monkeypatch
+) -> None:
+    """S1-01 part-2 rehearsal (2026-12-08): the agent spent every turn reading,
+    hit the cap, and its tool-less write-up listed System steps with no Approve
+    button. Near the cap it now gets only the write tools and a nudge to act."""
+    from daalu_automation.api.routers import alert_chat
+    from daalu_automation.models import Alert
+    from daalu_automation.models.alert import AlertSeverity, AlertStatus
+    from daalu_automation.models.alert_chat import ActionStatus, AlertAction
+
+    alert = Alert(
+        tenant_id=seeded.tenant_a_id,
+        module="infra",
+        severity=AlertSeverity.critical,
+        status=AlertStatus.open,
+        title="OpenStackAPIsUnreachable",
+        body="openstack-exporter scrape timing out",
+    )
+    db.add(alert)
+    await db.commit()
+
+    reads = alert_chat._MAX_LOOP_TURNS - alert_chat._WRAP_UP_TURNS_LEFT
+    policy = {"namespace": "openstack", "name": "mariadb-ingress-hardening",
+              "reason": "It denies all ingress to MariaDB, so Keystone can't reach its database."}
+    calls: list[dict[str, Any]] = []
+
+    async def fake_ask_model(**kw: Any) -> dict[str, Any]:
+        calls.append(kw)
+        n = len(calls)
+        if n <= reads:  # keeps reading for as long as it is allowed to
+            return {"content": [_tool_use(f"r{n}", "list_pods", {"namespace": "openstack"})],
+                    "stop_reason": "tool_use"}
+        if n == reads + 1:
+            return {"content": [_tool_use("w1", "delete_network_policy", policy)],
+                    "stop_reason": "tool_use"}
+        return {"content": [{"type": "text", "text": "## Root cause\nA deny policy.\n\n"
+                             "## Background\n—\n\n## Remediation plan\n1. **[system]** Delete it."}],
+                "stop_reason": "end_turn"}
+
+    async def fake_execute_tool(name: str, tool_input: dict, **_: Any) -> str:
+        return "NAME  READY\nkeystone-api-0  1/1"
+
+    async def fake_preview(*_: Any, **__: Any) -> None:
+        return None
+
+    monkeypatch.setattr(alert_chat, "_ask_model", fake_ask_model)
+    monkeypatch.setattr(kube_tools, "execute_tool", fake_execute_tool)
+    monkeypatch.setattr(alert_chat, "_preview_write", fake_preview)
+    await alert_chat._record_assistant_turn(db=db, tenant_id=seeded.tenant_a_id, alert=alert)
+
+    assert not any(c.get("write_tools_only") for c in calls[:reads])
+    wrap = calls[reads]
+    assert wrap["write_tools_only"] is True and wrap["nudge"] == alert_chat._WRAP_UP_NUDGE
+    actions = (
+        await db.execute(select(AlertAction).where(
+            AlertAction.alert_id == alert.id, AlertAction.requires_approval.is_(True)))
+    ).scalars().all()
+    assert [(a.tool_name, a.status) for a in actions] == [
+        ("delete_network_policy", ActionStatus.pending)
+    ]
+
+
+def test_write_tool_definitions_hold_only_gated_tools() -> None:
+    names = {d["function"]["name"] for d in kube_tools.openai_write_tool_definitions()}
+    assert {"delete_network_policy", "rollout_undo", "patch_resource"} <= names
+    assert not names & {"list_pods", "get_pod_logs", "recent_changes"}

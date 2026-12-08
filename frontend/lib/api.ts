@@ -329,6 +329,9 @@ export const api = {
       request<AlertOccurrence[]>(`/alerts/${id}/occurrences`),
     acknowledge: (id: string) => request<Alert>(`/alerts/${id}/acknowledge`, { method: "POST" }),
     resolve: (id: string) => request<Alert>(`/alerts/${id}/resolve`, { method: "POST" }),
+    /** Pull firing alerts from the connected Prometheus now, instead of waiting for the next poll. */
+    checkNow: () =>
+      request<{ firing: number; checked_at: string }>(`/alerts/check`, { method: "POST" }),
     chat: {
       list: (alertId: string) =>
         request<AlertChatMessage[]>(`/alerts/${alertId}/chat`),

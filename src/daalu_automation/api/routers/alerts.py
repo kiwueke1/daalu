@@ -41,6 +41,37 @@ async def list_alerts(
     return (await db.execute(stmt)).scalars().all()
 
 
+@router.post("/check")
+async def check_alerts_now(
+    db: AsyncSession = Depends(get_db),
+    tenant_id=Depends(current_tenant_id),
+):
+    """Pull firing alerts from the tenant's Prometheus/Alertmanager now.
+
+    Runs the same ingest the beat task runs every ``prometheus_ingest_period_s``
+    (new firing alerts become events the agent promotes to Alert rows, and
+    alerts that stopped firing are resolved), so the Alerts page doesn't wait
+    for the next tick. New alerts still land a few seconds later, once triaged.
+    """
+    import httpx
+
+    from daalu_automation.core.integrations import get_integration
+    from daalu_automation.core.tenant_settings import get_tenant_config
+
+    cfg = await get_tenant_config(db, tenant_id)
+    if not cfg.prometheus_url:
+        raise HTTPException(
+            409,
+            "No Prometheus is connected, so there is nothing to check. "
+            "Connect one on the Integrations page.",
+        )
+    try:
+        firing = await get_integration("prometheus").ingest(tenant_id)
+    except httpx.HTTPError as e:
+        raise HTTPException(502, f"Could not reach Prometheus: {e}") from e
+    return {"firing": firing, "checked_at": datetime.now(tz=timezone.utc)}
+
+
 async def _get_tenant_alert(
     db: AsyncSession, alert_id: str, tenant_id
 ) -> Alert:

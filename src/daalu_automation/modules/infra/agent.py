@@ -33,6 +33,17 @@ from daalu_automation.modules.infra.prompts import INCIDENT_TRIAGE_SYSTEM
 _AUTO_INVESTIGATIONS: set[asyncio.Task] = set()
 
 
+def _as_text(value: object) -> str:
+    """A triage field as text: a list becomes one ``- item`` line per entry."""
+    if value is None:
+        return ""
+    if isinstance(value, (list, tuple)):
+        return "\n".join(f"- {_as_text(v).lstrip('- ').strip()}" for v in value if v)
+    if isinstance(value, dict):
+        return "\n".join(f"- {k}: {_as_text(v)}" for k, v in value.items())
+    return str(value)
+
+
 async def _maybe_auto_investigate(tenant_id: uuid.UUID, alert_id: uuid.UUID) -> None:
     """AOMM Level 1: when the tenant's autonomy policy sets
     ``investigate_automatically: true``, start the alert-chat triage on a new
@@ -149,6 +160,12 @@ class InfraAgent(Agent):
                 "blast_radius": "medium",
                 "confidence": 0.3,
             }
+
+        # Local models often answer `remediation` as a list of steps (and
+        # sometimes the root cause too). Those land in text columns and the
+        # alert body, so flatten them, or the insert fails and the alert is lost.
+        for key in ("likely_root_cause", "remediation"):
+            triage[key] = _as_text(triage.get(key, ""))
 
         severity_map = {
             "low": ("warning", IncidentSeverity.sev3),
