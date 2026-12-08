@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 
 import structlog
 
-from daalu_automation.config import DEFAULT_TENANT_ID
+from daalu_automation.config import DEFAULT_TENANT_ID, get_settings
 from daalu_automation.core.events import EventEnvelope, subscribe
 
 logger = structlog.get_logger(__name__)
@@ -74,7 +74,15 @@ class Agent(abc.ABC):
                 await asyncio.sleep(5)
 
     async def _consume(self, consumer: str) -> None:
-        async for _stream_id, event in subscribe(consumer):
+        # One consumer group per agent: inside a group Redis hands each event
+        # to just one consumer, so agents sharing a group split the stream
+        # between them and each silently skips the events the other got (the
+        # security agent was swallowing infra.alert.* events). Replicas of the
+        # same agent still share their group, which is what spreads the load.
+        base = get_settings().event_stream_group
+        async for _stream_id, event in subscribe(
+            consumer, group=f"{base}.{self.descriptor.name}", seed_from_group=base,
+        ):
             if not self.should_handle(event):
                 continue
             # Daalu Private: skip tenants that opted into edge-agents.

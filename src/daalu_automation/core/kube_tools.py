@@ -1539,6 +1539,17 @@ def openai_tool_definitions() -> list[dict[str, Any]]:
     ]
 
 
+def openai_write_tool_definitions() -> list[dict[str, Any]]:
+    """Only the approval-gated tools (plus call_external_api, whose non-GET
+    calls are gated): the alert agent's wrap-up turn, when it must propose
+    its fix instead of reading more."""
+    return [
+        d for d in openai_tool_definitions()
+        if tool_requires_approval(d["function"]["name"])
+        or d["function"]["name"] == "call_external_api"
+    ]
+
+
 async def execute_tool(
     name: str,
     tool_input: dict[str, Any],

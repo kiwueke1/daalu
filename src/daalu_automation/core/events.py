@@ -147,23 +147,44 @@ async def _persist_event(event: EventEnvelope) -> None:
 
 
 # ── Consume path ─────────────────────────────────────────────────────────
+async def _group_last_delivered(r, key: str, group: str) -> str | None:
+    """The last-delivered id of an existing consumer group, or None."""
+    try:
+        for info in await r.xinfo_groups(key):
+            name = info.get("name")
+            if isinstance(name, bytes):
+                name = name.decode()
+            if name == group:
+                last = info.get("last-delivered-id")
+                return last.decode() if isinstance(last, bytes) else last
+    except Exception:  # noqa: BLE001 — no stream yet, or no such group
+        return None
+    return None
+
+
 async def subscribe(
     consumer: str,
     *,
     group: str | None = None,
+    seed_from_group: str | None = None,
     block_ms: int = 5_000,
     count: int = 32,
 ) -> AsyncIterator[tuple[str, EventEnvelope]]:
     """Async iterator yielding ``(stream_id, event)`` pairs.
 
     Uses a Redis consumer group so multiple workers can share the load.
-    The group is auto-created on first use.
+    The group is auto-created on first use, from the start of the stream —
+    or, with ``seed_from_group``, from where that existing group has got to,
+    so a newly split-off group doesn't replay the whole stream's history.
     """
     settings = get_settings()
     r = await _get_redis()
     group_name = group or settings.event_stream_group
+    start = "0"
+    if seed_from_group and seed_from_group != group_name:
+        start = await _group_last_delivered(r, settings.event_stream_key, seed_from_group) or "0"
     try:
-        await r.xgroup_create(settings.event_stream_key, group_name, id="0", mkstream=True)
+        await r.xgroup_create(settings.event_stream_key, group_name, id=start, mkstream=True)
     except Exception as e:  # pragma: no cover — BUSYGROUP is fine
         if "BUSYGROUP" not in str(e):
             raise
