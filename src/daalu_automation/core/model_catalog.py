@@ -202,12 +202,14 @@ _CLASSIFIERS: tuple[ClassifierModel, ...] = (
     ClassifierModel(
         served_model_name="qwen/qwen3.6-35b-a3b",
         # MoE, 35B total / 3B active, Apache-2.0. FP8 weights are ~35 GiB, so
-        # on a 48 GB card the KV cache is what's left: FP8 KV + a 32k window
-        # keeps it inside ~0.85 of the card. The vision tower is never used
-        # for triage, so no image/video inputs are profiled or accepted.
+        # on a 48 GB card the KV cache is what's left: FP8 KV at ~0.85 of the
+        # card holds ~400k tokens. 64k, not 32k: a triage prompt (tool schemas
+        # + evidence) reached ~31k tokens and 32k + 2k of output was refused.
+        # The vision tower is never used for triage, so no image/video inputs
+        # are profiled or accepted.
         hf_model="Qwen/Qwen3.6-35B-A3B-FP8",
         quantization="",
-        context_len=32768,
+        context_len=65536,
         tool_call_parser="qwen3_coder",
         # 0.85, not 0.90: the card is time-sliced and the lab's chat-llm holds
         # 0.10. A reconnect that lost the per-tenant override (a fresh

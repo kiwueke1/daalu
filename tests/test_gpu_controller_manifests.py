@@ -221,7 +221,7 @@ def test_qwen36_reconnect_renders_exactly_what_production_runs():
     assert _args(p) == [
         "--model=Qwen/Qwen3.6-35B-A3B-FP8",
         "--served-model-name=qwen/qwen3.6-35b-a3b",
-        "--max-model-len=32768",
+        "--max-model-len=65536",
         "--gpu-memory-utilization=0.85",
         "--host=0.0.0.0",
         "--port=8000",

@@ -14,6 +14,7 @@ the worker bootstrap and by the Agents page.
 from __future__ import annotations
 
 import abc
+import asyncio
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -59,6 +60,20 @@ class Agent(abc.ABC):
         """Main loop — call from a Celery worker / k8s deployment."""
         consumer = f"{self.descriptor.name}-{uuid.uuid4().hex[:8]}"
         self.log.info("agent.starting", consumer=consumer)
+        # The agent runs as a background task whose exception nobody reads
+        # until shutdown, so an escaping error (Redis not up yet when the pod
+        # starts, a dropped connection) used to end it silently: the pod stayed
+        # Running and no alert was ever created. Log it and reconnect instead.
+        while True:
+            try:
+                await self._consume(consumer)
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                self.log.exception("agent.subscribe_failed", consumer=consumer)
+                await asyncio.sleep(5)
+
+    async def _consume(self, consumer: str) -> None:
         async for _stream_id, event in subscribe(consumer):
             if not self.should_handle(event):
                 continue
