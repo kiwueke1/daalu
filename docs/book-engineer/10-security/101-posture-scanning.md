@@ -68,7 +68,7 @@ All 13 are registered in `CHECKS` (`checks.py:497`) and run in that order by
 | `wildcard-rbac` | high | A ClusterRole with a rule granting `verbs: [*]` on `resources: [*]` (`:458`) | T1098 | 5.1.3 | Manual |
 | `exposed-service` | critical if a sensitive port, else high | A Service of type `NodePort` or `LoadBalancer` (`:379`) | T1190 | none | `patch_resource`: `spec.type: ClusterIP` |
 | `sa-token-automount` | medium | A workload whose service account is a subject of any ClusterRoleBinding and whose pod spec doesn't set `automountServiceAccountToken: false` (`:348`) | T1528 | 5.1.6 | `patch_resource`: `automountServiceAccountToken: false` |
-| `secret-in-env` | high | An env var whose **name** matches `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`, `API_KEY`, `ACCESS_KEY`, `PRIVATE_KEY` or `CREDENTIAL` and that has a literal `value` (`:248`, regex `:42`) | T1552.001 | 5.4.1 | Manual |
+| `secret-in-env` | high | An env var whose **name** matches `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`, `API_KEY`, `ACCESS_KEY`, `PRIVATE_KEY` or `CREDENTIAL` and that has a literal `value`, unless the name ends in `_FILE`, `_FILENAME`, `_PATH` or `_DIR` (it names where a secret is, e.g. `KUBE_TOKEN_FILE`, not the secret) | T1552.001 | 5.4.1 | Manual |
 | `runs-as-root` | medium | A container with neither `runAsNonRoot: true` nor a non-zero `runAsUser`, at container or pod level (`:268`) | T1611 | 5.2.6 | Manual |
 | `allow-privilege-escalation` | low | A container that doesn't set `allowPrivilegeEscalation: false` (skipped if privileged, which is reported louder) (`:289`) | T1548 | 5.2.5 | `patch_resource`: `allowPrivilegeEscalation: false` |
 | `no-resource-limits` | low | A container missing a CPU or memory limit (`:308`) | T1496 | none | Manual |
@@ -181,8 +181,10 @@ it back to `open` and audits `security.finding_reopened`.
 
 ## System namespaces
 
-`_tenant_system_namespaces` (`scanner.py:65`) returns a fixed set:
-`kube-system`, `kube-public`, `kube-node-lease` (`checks.SYSTEM_NAMESPACES`)
+`_tenant_system_namespaces` (`scanner.py:93`) returns a fixed set:
+`checks.DEFAULT_SYSTEM_NAMESPACES`, which is `kube-system`, `kube-public`,
+`kube-node-lease` (`checks.SYSTEM_NAMESPACES`) plus the GPU Operator's
+`gpu-operator` and `nvidia-gpu-operator` (`checks.PLATFORM_NAMESPACES`),
 plus `daalu-edge` and `daalu-system`. Findings there get `system=true`:
 they are listed and **scored**, but never raise an alert. This keeps the
 CNI, the GPU operator and Daalu's own edge agent, which legitimately run

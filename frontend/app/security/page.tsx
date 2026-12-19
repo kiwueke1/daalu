@@ -441,8 +441,8 @@ function SurfaceTab({ q }: { q: ReturnType<typeof useQuery<SecurityFinding[]>> }
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted max-w-3xl">
           What an attacker scanning this cluster would find, worst first. Each fix goes through your autonomy
-          policy, and the next scan confirms it&apos;s closed. kube-system findings count toward the score but never
-          raise alerts.
+          policy, and the next scan confirms it&apos;s closed. Findings in system namespaces (kube-system, the GPU
+          Operator, Daalu&apos;s own) count toward the score but never raise alerts.
         </p>
         <Segmented<SurfaceView>
           ariaLabel="Findings to show"
