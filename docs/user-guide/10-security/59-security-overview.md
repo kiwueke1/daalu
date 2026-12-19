@@ -125,6 +125,22 @@ The score is a simple, visible heuristic for tracking direction over time.
 It is not a compliance grade and it doesn't weigh how reachable a problem
 is. Seven critical findings are enough to bring it to 0.
 
+**How it adds up.** Each open finding takes its weight off 100: 15 for a
+critical, 7 for a high, 3 for a medium, 1 for a low. A cluster with 2
+critical, 3 high and 4 medium findings scores
+100 − (2 × 15 + 3 × 7 + 4 × 3) = 100 − 63 = **37**.
+
+Each finding counts separately, so one workload can cost a lot: a DaemonSet
+that mounts five sensitive host paths is five critical findings. A cluster
+that runs virtual machines or GPUs usually has many of these, because
+components like the hypervisor, the virtual switch and the GPU driver need
+node access to work. Such a cluster with 108 critical, 19 high, 53 medium
+and 79 low findings loses 15 × 108 + 7 × 19 + 3 × 53 + 1 × 79 = 1,991
+points, so its score is 0, far below the floor. To move the score, fix
+what you can and **Accept risk** on the privileges a component really
+needs, with the reason. Findings in system namespaces still count: only
+closing or accepting a finding takes its points back.
+
 ### What Daalu checks
 
 | Finding | Severity | Daalu can fix it |
