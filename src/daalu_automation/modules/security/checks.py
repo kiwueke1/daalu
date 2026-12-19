@@ -23,6 +23,14 @@ from typing import Any
 
 SYSTEM_NAMESPACES = frozenset({"kube-system", "kube-public", "kube-node-lease"})
 
+# Namespaces of cluster components that need node-level privileges to do their job
+# (the NVIDIA GPU Operator installs drivers, the container toolkit and the device
+# plugin). Their findings are scored but never alerted, like kube-system's. They are
+# NOT trusted as RBAC subjects: a cluster-admin binding to one of their service
+# accounts is still reported (see _is_system_subject, which uses SYSTEM_NAMESPACES).
+PLATFORM_NAMESPACES = frozenset({"gpu-operator", "nvidia-gpu-operator"})
+DEFAULT_SYSTEM_NAMESPACES = SYSTEM_NAMESPACES | PLATFORM_NAMESPACES
+
 # Paths that hand the node to whoever is in the container.
 SENSITIVE_HOST_PATHS = (
     "/", "/etc", "/root", "/proc", "/sys", "/var/run", "/run", "/var/run/docker.sock",
@@ -45,6 +53,9 @@ SECRET_ENV_RE = re.compile(
     r"(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CREDENTIAL)",
     re.IGNORECASE,
 )
+# Names that hold a *location* of a secret, not the secret: KUBE_TOKEN_FILE=/var/run/...,
+# the Docker/Compose *_FILE convention, CREDENTIALS_PATH, SECRETS_DIR.
+SECRET_REF_ENV_RE = re.compile(r"_(FILE|FILENAME|PATH|DIR)$", re.IGNORECASE)
 
 SEVERITY_WEIGHT = {"critical": 15, "high": 7, "medium": 3, "low": 1}
 SEVERITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
@@ -67,7 +78,7 @@ class Inventory:
     cluster_role_bindings: list[dict] = field(default_factory=list)
     network_policies: list[dict] = field(default_factory=list)
     # Extra namespaces the tenant treats as system (scored, never alerted).
-    system_namespaces: frozenset[str] = SYSTEM_NAMESPACES
+    system_namespaces: frozenset[str] = DEFAULT_SYSTEM_NAMESPACES
 
 
 @dataclass(slots=True)
@@ -252,7 +263,7 @@ def check_secret_env(inv: Inventory) -> Iterable[Finding]:
         for c in _containers(w.pod_spec):
             for e in c.get("env") or []:
                 name, value = e.get("name", ""), e.get("value")
-                if value and SECRET_ENV_RE.search(name):
+                if value and SECRET_ENV_RE.search(name) and not SECRET_REF_ENV_RE.search(name):
                     yield Finding(
                         check_id="secret-in-env", severity="high",
                         title=f"{w.kind} {w.namespace}/{w.name} has a literal secret in env {name}",

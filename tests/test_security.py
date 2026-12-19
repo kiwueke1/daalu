@@ -125,6 +125,35 @@ def test_secret_env_never_echoes_the_value() -> None:
     assert "hunter2" not in json.dumps(found[0].as_dict())
 
 
+def test_secret_env_skips_variables_that_name_a_file() -> None:
+    # The Daalu edge sets KUBE_TOKEN_FILE to a path; a path is not a secret.
+    inv = checks.Inventory(deployments=[deployment("edge", containers=[{
+        "name": "edge", "image": "edge:1", "env": [
+            {"name": "KUBE_TOKEN_FILE", "value": "/var/run/secrets/kubernetes.io/serviceaccount/token"},
+            {"name": "DB_PASSWORD_FILE", "value": "/run/secrets/db"},
+            {"name": "CREDENTIALS_PATH", "value": "/etc/creds"},
+            {"name": "API_TOKEN", "value": "abc123"},
+        ],
+    }])])
+    found = [f for f in checks.run_checks(inv) if f.check_id == "secret-in-env"]
+    assert [f.key for f in found] == ["edge/API_TOKEN"]
+
+
+def test_gpu_operator_is_a_system_namespace_but_not_a_trusted_subject() -> None:
+    inv = checks.Inventory(
+        daemonsets=[deployment("nvidia-device-plugin", "gpu-operator", containers=[{
+            "name": "p", "image": "p:1", "securityContext": {"privileged": True}}])],
+        cluster_role_bindings=[crb("gpu-admin", "cluster-admin",
+                                   [{"kind": "ServiceAccount", "name": "gpu-operator", "namespace": "gpu-operator"}])],
+    )
+    found = checks.run_checks(inv)
+    priv = [f for f in found if f.check_id == "privileged-container"]
+    assert priv and all(f.system for f in priv)
+    # Scored-not-alerted is about privileges the component needs; a cluster-admin
+    # binding to its service account is still reported.
+    assert [f.name for f in found if f.check_id == "cluster-admin-binding"] == ["gpu-admin"]
+
+
 def test_network_policy_gap_and_system_flag() -> None:
     inv = checks.Inventory(
         pods=[pod("a", "shop"), pod("b", "kube-system"), pod("c", "locked")],

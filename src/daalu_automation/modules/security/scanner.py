@@ -91,8 +91,8 @@ class InventoryIncomplete(Exception):
 
 
 async def _tenant_system_namespaces(db: Any, tenant_id: uuid.UUID) -> frozenset[str]:
-    """kube-system & co, plus Daalu's own namespaces: scored, never alerted."""
-    return checks.SYSTEM_NAMESPACES | {"daalu-edge", "daalu-system"}
+    """kube-system & co, the GPU Operator, plus Daalu's own namespaces: scored, never alerted."""
+    return checks.DEFAULT_SYSTEM_NAMESPACES | {"daalu-edge", "daalu-system"}
 
 
 async def apply_findings(

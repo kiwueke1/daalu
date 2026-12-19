@@ -43,9 +43,9 @@ service account that was just bound to cluster-admin). Daalu raises a
 **New exposure** alert for it and proposes the fix on the alert. When a
 later scan no longer sees the finding, the alert closes by itself.
 
-Findings in the cluster's own system namespaces (such as `kube-system`, and
-the namespaces Daalu's own connector runs in) count toward the score but
-never raise alerts. Networking and GPU components there legitimately need
+Findings in the cluster's own system namespaces (`kube-system`, the NVIDIA
+GPU Operator's namespace, and the namespaces Daalu's own connector runs in)
+count toward the score but never raise alerts. Networking and GPU components there legitimately need
 privileges, and paging on them would only be noise.
 
 ---
