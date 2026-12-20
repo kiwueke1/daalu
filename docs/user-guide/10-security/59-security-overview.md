@@ -81,13 +81,19 @@ an "*N* to approve" badge on every page.
 
 Everything the last scan found, worst first. Choose **Open**,
 **Accepted** or **Closed** at the top right. Low findings are grouped into
-one row so they don't crowd out the rest.
+one row so they don't crowd out the rest. Coming from a check's **Show them
+in Attack surface**, the list shows only that check's findings; clear the
+chip at the top to see them all.
 
 Open a finding to see:
 
-- the resource, its cluster, when it was first and last seen, the MITRE
-  ATT&CK technique and the CIS Kubernetes Benchmark section where one
-  applies, and "system namespace" if it is in one;
+- the resource, its cluster, when it was first and last seen, the CIS
+  Kubernetes Benchmark section where one applies, and "system namespace" if
+  it is in one;
+- **Found by**: the check that produced the finding. Click it to open that
+  check on the **Checks** tab;
+- **The attack it enables**: the MITRE ATT&CK technique, in words, with a
+  link to its page on attack.mitre.org (see *Checks* below);
 - **Why it matters**: what an attacker could do with it;
 - **What the fix does · Daalu runs it** when Daalu has a safe fix, or
   **What to do · You** when the fix needs a change to your application or
@@ -108,6 +114,28 @@ The buttons:
 **Detections** lists runtime detections from Falco and new exposures found
 between scans, for the last 7, 30 or 90 days (chapter 60). **Report** is the
 security report (chapter 61).
+
+### Checks
+
+The 13 checks every scan runs, worst first. Each row shows the check's
+name, what it catches, its ATT&CK technique and how many of its findings are
+open. Open one to see:
+
+- **What it is**: the Kubernetes setting or object, in plain words;
+- **How Daalu checks it**: what the scan reads and what it flags;
+- **The rule**: the exact condition the scanner tests;
+- **What the fix does · Daalu runs it** or **What to do · You**;
+- **The attack it enables**: the technique's ID, name and tactic, what it
+  means in a cluster, and **Read T… on attack.mitre.org**;
+- the CIS section, and **Show them in Attack surface** to list the check's
+  open findings.
+
+**ATT&CK** is MITRE's public catalogue of how real attackers behave. A
+technique ID names one attacker move: T1611 is "Escape to Host", breaking out
+of a container onto the node. A finding tagged T1611 doesn't mean an attack
+happened; it means the problem makes that move possible. A runtime detection
+from Falco carries technique IDs too, and there they describe something that
+did happen (chapter 60).
 
 ---
 

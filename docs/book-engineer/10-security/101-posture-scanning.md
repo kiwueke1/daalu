@@ -56,8 +56,20 @@ checked either.
 
 ## The checks
 
-All 13 are registered in `CHECKS` (`checks.py:497`) and run in that order by
-`run_checks` (`checks.py:514`), then sorted worst first.
+All 13 are registered in `CHECKS` (`checks.py`) and run in that order by
+`run_checks`, then sorted worst first.
+
+**The catalog.** `modules/security/catalog.py` describes each check for
+people: `about` (what the setting is), `how` (what the scan reads and flags),
+`rule` (the exact condition, with the sensitive paths, ports and secret
+words interpolated from `checks.py` so they can't drift), `fixed_by`, `fix`,
+`cis`, and the ATT&CK `techniques`. `TECHNIQUES` holds each technique's
+name, tactics, a plain summary, and its attack.mitre.org URL
+(`technique_url`: `T1552.007` → `/techniques/T1552/007/`). The Security
+page's **Checks** tab and `GET /security/checks` read it.
+`test_catalog_covers_every_check_and_matches_what_findings_carry` fails if a
+check is added without an entry, or if a check's `mitre`, `cis`, severity or
+fix availability stops matching its entry: change both together.
 
 | Check id | Sev. | Looks at | ATT&CK | CIS | Fix |
 |---|---|---|---|---|---|
@@ -68,7 +80,7 @@ All 13 are registered in `CHECKS` (`checks.py:497`) and run in that order by
 | `wildcard-rbac` | high | A ClusterRole with a rule granting `verbs: [*]` on `resources: [*]` (`:458`) | T1098 | 5.1.3 | Manual |
 | `exposed-service` | critical if a sensitive port, else high | A Service of type `NodePort` or `LoadBalancer` (`:379`) | T1190 | none | `patch_resource`: `spec.type: ClusterIP` |
 | `sa-token-automount` | medium | A workload whose service account is a subject of any ClusterRoleBinding and whose pod spec doesn't set `automountServiceAccountToken: false` (`:348`) | T1528 | 5.1.6 | `patch_resource`: `automountServiceAccountToken: false` |
-| `secret-in-env` | high | An env var whose **name** matches `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`, `API_KEY`, `ACCESS_KEY`, `PRIVATE_KEY` or `CREDENTIAL` and that has a literal `value`, unless the name ends in `_FILE`, `_FILENAME`, `_PATH` or `_DIR` (it names where a secret is, e.g. `KUBE_TOKEN_FILE`, not the secret) | T1552.001 | 5.4.1 | Manual |
+| `secret-in-env` | high | An env var whose **name** matches `PASSWORD`, `PASSWD`, `SECRET`, `TOKEN`, `API_KEY`, `ACCESS_KEY`, `PRIVATE_KEY` or `CREDENTIAL` and that has a literal `value`, unless the name ends in `_FILE`, `_FILENAME`, `_PATH` or `_DIR` (it names where a secret is, e.g. `KUBE_TOKEN_FILE`, not the secret) | T1552.007 | 5.4.1 | Manual |
 | `runs-as-root` | medium | A container with neither `runAsNonRoot: true` nor a non-zero `runAsUser`, at container or pod level (`:268`) | T1611 | 5.2.6 | Manual |
 | `allow-privilege-escalation` | low | A container that doesn't set `allowPrivilegeEscalation: false` (skipped if privileged, which is reported louder) (`:289`) | T1548 | 5.2.5 | `patch_resource`: `allowPrivilegeEscalation: false` |
 | `no-resource-limits` | low | A container missing a CPU or memory limit (`:308`) | T1496 | none | Manual |
@@ -256,6 +268,7 @@ cookie or `Authorization: Bearer <PAT>`), tenant-scoped.
 |---|---|---|
 | `POST` | `/scan` | Scans every target now. Synchronous. |
 | `GET` | `/scans?limit=100` | Newest first; `limit` up to 1000. |
+| `GET` | `/checks` | The catalog (above), each entry with `open`: this tenant's open findings from that check. |
 | `GET` | `/findings` | `status` (default `open`; `all` for every status), `severity`, `cluster`, `include_system` (default `true`), `limit` (default 500, max 2000). Sorted worst first. |
 | `POST` | `/findings/{id}/fix` | Chapter 103. |
 | `POST` | `/findings/{id}/accept` | `{"reason": "..."}`. |

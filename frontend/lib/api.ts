@@ -1221,6 +1221,7 @@ export const api = {
     findings: (params: { status?: "open" | "accepted" | "resolved" | "all"; severity?: string } = {}) =>
       request<SecurityFinding[]>(`/security/findings${aiopsQuery(params)}`),
     scans: (limit = 20) => request<SecurityScan[]>(`/security/scans?limit=${limit}`),
+    checks: () => request<SecurityCheck[]>("/security/checks"),
     report: (days = 7) => request<SecurityReport>(`/security/report?days=${days}`),
     reportMarkdown: async (days = 7): Promise<string> => {
       const res = await fetch(`${BASE}/security/report?days=${days}&format=markdown`, {
@@ -2937,6 +2938,35 @@ export interface SecurityFinding {
   last_seen_at: string;
   resolved_at: string | null;
   alert_id: string | null;
+}
+
+/** An ATT&CK technique: the attacker move a finding makes possible. */
+export interface SecurityTechnique {
+  id: string;
+  name: string;
+  tactics: string[];
+  summary: string;
+  url: string;
+}
+
+/** One of the posture checks every scan runs (Security › Checks). */
+export interface SecurityCheck {
+  id: string;
+  name: string;
+  summary: string;
+  severity: SecuritySeverity;
+  severity_note: string;
+  /** What it is: the setting or object, in plain words. */
+  about: string;
+  /** How Daalu checks it: what the scan reads and what it flags. */
+  how: string;
+  /** The exact condition, as the scanner tests it. */
+  rule: string;
+  techniques: SecurityTechnique[];
+  cis: string;
+  fixed_by: "daalu" | "you";
+  fix: string;
+  open: number;
 }
 
 export interface SecurityScan {

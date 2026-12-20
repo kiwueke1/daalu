@@ -589,3 +589,69 @@ async def test_a_cluster_with_no_namespaces_is_unreadable(monkeypatch) -> None:
     with pytest.raises(scanner.InventoryIncomplete) as exc:
         await scanner.collect_inventory(None, "lab")
     assert exc.value.failed == {"namespaces": "the API returned no namespaces"}
+
+
+# ── check catalog (Security › Checks) ───────────────────────────────────────
+
+
+def _everything_inventory() -> checks.Inventory:
+    """One object that trips every check, so each check emits at least one finding."""
+    bad = [{"name": "app", "image": "app", "securityContext": {"privileged": True},
+            "env": [{"name": "DB_PASSWORD", "value": "x"}]},
+           {"name": "side", "image": "side:latest"}]
+    return checks.Inventory(
+        pods=[pod("p", "shop")],
+        deployments=[deployment("web", containers=bad, hostNetwork=True, serviceAccountName="ci",
+                                volumes=[{"name": "root", "hostPath": {"path": "/"}}])],
+        services=[svc("dash", port=8001)],
+        cluster_roles=[{"metadata": {"name": "god"}, "rules": [{"verbs": ["*"], "resources": ["*"]}]}],
+        cluster_role_bindings=[crb("ci-admin", "cluster-admin",
+                                   [{"kind": "ServiceAccount", "name": "ci", "namespace": "shop"}])],
+    )
+
+
+def test_catalog_covers_every_check_and_matches_what_findings_carry() -> None:
+    from daalu_automation.modules.security import catalog
+
+    assert [c.id for c in catalog.CATALOG] and set(catalog.BY_ID) == set(checks.CHECKS)
+    found = checks.run_checks(_everything_inventory())
+    assert {f.check_id for f in found} == set(checks.CHECKS)
+    for f in found:
+        info = catalog.BY_ID[f.check_id]
+        # The page and the findings must name the same technique and CIS section.
+        assert tuple(f.mitre) == info.techniques, f.check_id
+        assert f.cis == info.cis, f.check_id
+        assert (info.fixed_by == "daalu") == bool(f.fix.get("tool")), f.check_id
+        if not info.severity_note:
+            assert f.severity == info.severity, f.check_id
+    for info in catalog.CATALOG:
+        assert info.techniques and all(t in catalog.TECHNIQUES for t in info.techniques)
+        assert info.fixed_by in ("daalu", "you") and info.rule and info.about and info.how
+
+
+def test_technique_urls_point_at_attack_pages() -> None:
+    from daalu_automation.modules.security import catalog
+
+    assert catalog.technique_url("T1611") == "https://attack.mitre.org/techniques/T1611/"
+    assert catalog.technique_url("T1552.007") == "https://attack.mitre.org/techniques/T1552/007/"
+
+
+@pytest.mark.usefixtures("no_aiops_side_calls")
+async def test_checks_endpoint_lists_all_checks_with_open_counts(client, db, seeded) -> None:
+    from daalu_automation.modules.security import scanner
+
+    await scanner.apply_findings(
+        db, tenant_id=seeded.tenant_a_id, cluster="",
+        found=checks.run_checks(checks.Inventory(services=[svc("a"), svc("b", port=22)])))
+    await db.commit()
+    r = await client.get("/api/v1/security/checks", headers=auth_headers(seeded.token_a))
+    assert r.status_code == 200, r.text
+    by_id = {c["id"]: c for c in r.json()}
+    assert set(by_id) == set(checks.CHECKS)
+    exp = by_id["exposed-service"]
+    assert exp["open"] == 2 and exp["techniques"][0]["id"] == "T1190"
+    assert exp["techniques"][0]["url"] == "https://attack.mitre.org/techniques/T1190/"
+    assert by_id["privileged-container"]["open"] == 0
+    # Another tenant sees the catalog but none of these counts.
+    r = await client.get("/api/v1/security/checks", headers=auth_headers(seeded.token_b))
+    assert all(c["open"] == 0 for c in r.json())

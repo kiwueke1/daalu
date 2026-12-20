@@ -29,7 +29,7 @@ from daalu_automation.models import (
     SecurityScan,
     User,
 )
-from daalu_automation.modules.security import checks, falco, report, scanner
+from daalu_automation.modules.security import catalog, checks, falco, report, scanner
 
 router = APIRouter(prefix="/security", tags=["security"])
 
@@ -168,6 +168,24 @@ async def list_findings(
     rows = (await db.execute(q.limit(limit))).scalars().all()
     rows.sort(key=lambda f: (checks.SEVERITY_ORDER.get(f.severity, 9), f.check_id, f.namespace, f.name))
     return rows
+
+
+@router.get("/checks")
+async def list_checks(
+    db: AsyncSession = Depends(get_db), tenant_id=Depends(current_tenant_id),
+) -> list[dict[str, Any]]:
+    """The posture checks every scan runs: what each looks for, its exact rule, who
+    fixes it, the ATT&CK technique(s) it maps to (with links), and how many of
+    this tenant's findings from it are open."""
+    rows = (
+        await db.execute(
+            select(SecurityFinding.check_id, func.count())
+            .where(SecurityFinding.tenant_id == tenant_id, SecurityFinding.status == "open")
+            .group_by(SecurityFinding.check_id)
+        )
+    ).all()
+    open_by_check = {check_id: n for check_id, n in rows}
+    return [{**c, "open": open_by_check.get(c["id"], 0)} for c in catalog.as_dicts()]
 
 
 async def _finding(db: AsyncSession, tenant_id, finding_id: uuid.UUID) -> SecurityFinding:
