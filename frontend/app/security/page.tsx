@@ -1,17 +1,20 @@
 "use client";
 
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Copy, Download, RefreshCw, ShieldAlert } from "lucide-react";
+import { ArrowRight, Copy, Download, ExternalLink, RefreshCw, ShieldAlert, X } from "lucide-react";
 import {
   api,
+  type SecurityCheck,
   type SecurityDetection,
   type SecurityFinding,
   type SecurityOverview,
   type SecurityPending,
   type SecurityReport,
   type SecurityResponseAction,
+  type SecurityTechnique,
 } from "@/lib/api";
 import { errorText } from "@/lib/errors";
 import { LoadState } from "@/components/ui/load-state";
@@ -36,7 +39,7 @@ import {
  * only proposes.
  */
 
-const TAB_IDS = ["overview", "surface", "detections", "report"] as const;
+const TAB_IDS = ["overview", "surface", "detections", "report", "checks"] as const;
 type Tab = (typeof TAB_IDS)[number];
 
 // Same key as the sidebar badge, so they share one fetch.
@@ -117,9 +120,27 @@ export default function SecurityPage() {
 }
 
 function SecurityInner() {
-  const [tab, setTab] = useUrlTab<Tab>(TAB_IDS, "overview");
+  const [tab] = useUrlTab<Tab>(TAB_IDS, "overview");
+  const router = useRouter();
+  const pathname = usePathname();
+  const sp = useSearchParams();
+  // ?check= opens one check on the Checks tab, or filters Attack surface to the
+  // findings it produced. Switching tabs by hand clears it.
+  const check = sp.get("check");
+  const go = (t: Tab, checkId?: string | null) => {
+    const params = new URLSearchParams(Array.from(sp.entries()));
+    params.set("tab", t);
+    if (checkId) params.set("check", checkId);
+    else params.delete("check");
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  };
   const qc = useQueryClient();
   const toast = useToast();
+  const checks = useQuery({
+    queryKey: ["security-checks"],
+    queryFn: () => api.security.checks(),
+    staleTime: 60_000,
+  });
 
   const overview = useQuery({
     queryKey: SECURITY_OVERVIEW_KEY,
@@ -183,7 +204,7 @@ function SecurityInner() {
       <TabBar<Tab>
         ariaLabel="Security sections"
         active={tab}
-        onChange={setTab}
+        onChange={(t) => go(t)}
         tabs={[
           { id: "overview", label: "Overview" },
           {
@@ -199,14 +220,26 @@ function SecurityInner() {
             badgeTone: "accent",
           },
           { id: "report", label: "Report" },
+          { id: "checks", label: "Checks", badge: checks.data ? String(checks.data.length) : undefined },
         ]}
       />
 
       <TabPanel id={tab}>
         {tab === "overview" && <OverviewTab q={overview} />}
-        {tab === "surface" && <SurfaceTab q={findings} />}
+        {tab === "surface" && (
+          <SurfaceTab
+            q={findings}
+            checks={checks.data}
+            checkFilter={check}
+            onClearCheck={() => go("surface")}
+            openCheck={(id) => go("checks", id)}
+          />
+        )}
         {tab === "detections" && <DetectionsTab pending={o?.pending ?? []} />}
         {tab === "report" && <ReportTab />}
+        {tab === "checks" && (
+          <ChecksTab q={checks} openId={check} showFindings={(id) => go("surface", id)} />
+        )}
       </TabPanel>
     </div>
   );
@@ -424,17 +457,40 @@ function DetectionRow({ d, actions }: { d: SecurityDetection; actions: SecurityR
 
 type SurfaceView = "open" | "accepted" | "resolved";
 
-function SurfaceTab({ q }: { q: ReturnType<typeof useQuery<SecurityFinding[]>> }) {
+type CheckLinks = {
+  byId: Record<string, SecurityCheck>;
+  openCheck: (id: string) => void;
+};
+
+function SurfaceTab({
+  q,
+  checks,
+  checkFilter,
+  onClearCheck,
+  openCheck,
+}: {
+  q: ReturnType<typeof useQuery<SecurityFinding[]>>;
+  checks: SecurityCheck[] | undefined;
+  checkFilter: string | null;
+  onClearCheck: () => void;
+  openCheck: (id: string) => void;
+}) {
   const [view, setView] = useState<SurfaceView>("open");
+  const byId = useMemo(() => Object.fromEntries((checks ?? []).map((c) => [c.id, c])), [checks]);
+  const links: CheckLinks = { byId, openCheck };
+  const filtered = checkFilter ? byId[checkFilter] : undefined;
   const other = useQuery({
     queryKey: ["security-findings", view],
     queryFn: () => api.security.findings({ status: view }),
     enabled: view !== "open",
   });
   const active = view === "open" ? q : other;
-  const rows = active.data ?? [];
-  const lows = rows.filter((f) => f.severity === "low");
-  const main = view === "open" ? rows.filter((f) => f.severity !== "low") : rows;
+  const all = active.data ?? [];
+  const rows = checkFilter ? all.filter((f) => f.check_id === checkFilter) : all;
+  // Low findings fold into one row, unless the list is already narrowed to one check.
+  const groupLows = view === "open" && !checkFilter;
+  const lows = groupLows ? rows.filter((f) => f.severity === "low") : [];
+  const main = groupLows ? rows.filter((f) => f.severity !== "low") : rows;
 
   return (
     <div className="space-y-4">
@@ -455,11 +511,31 @@ function SurfaceTab({ q }: { q: ReturnType<typeof useQuery<SecurityFinding[]>> }
           ]}
         />
       </div>
+      {checkFilter && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+          <span className="text-muted">Showing findings from</span>
+          <span className="inline-flex items-center gap-1 rounded-full border border-accent bg-accent/10 pl-3 pr-1 py-0.5 font-medium">
+            {filtered?.name ?? checkFilter} · {rows.length}
+            <Button variant="icon" aria-label="Show findings from every check" onClick={onClearCheck}>
+              <X className="h-3.5 w-3.5" aria-hidden />
+            </Button>
+          </span>
+          <button type="button" className="text-accent hover:underline" onClick={() => openCheck(checkFilter)}>
+            About this check
+          </button>
+        </div>
+      )}
       <LoadState
         query={active}
         empty={rows.length === 0}
         emptyTitle={
-          view === "open" ? "No open findings" : view === "accepted" ? "No accepted risks" : "Nothing closed yet"
+          checkFilter
+            ? `No ${view === "resolved" ? "closed" : view} findings from this check`
+            : view === "open"
+              ? "No open findings"
+              : view === "accepted"
+                ? "No accepted risks"
+                : "Nothing closed yet"
         }
         emptyHint={
           view === "open"
@@ -477,9 +553,15 @@ function SurfaceTab({ q }: { q: ReturnType<typeof useQuery<SecurityFinding[]>> }
               tone={f.severity === "critical" ? "var(--critical)" : f.severity === "high" ? "var(--warning)" : undefined}
               leading={<Chip tone={SEV_TONE[f.severity]}>{f.severity}</Chip>}
               title={f.title}
-              meta={[f.mitre[0], f.fix?.tool ? "fix ready" : "manual"].filter(Boolean).join(" · ")}
+              meta={
+                <>
+                  {/* The technique needs the room on a phone; it's in the opened card anyway. */}
+                  {techniqueLabel(f, byId) && <span className="hidden sm:inline">{techniqueLabel(f, byId)} · </span>}
+                  {f.fix?.tool ? "fix ready" : "manual"}
+                </>
+              }
             >
-              <FindingBody f={f} />
+              <FindingBody f={f} links={links} />
             </AccordionItem>
           ))}
           {lows.length > 0 && (
@@ -494,6 +576,17 @@ function SurfaceTab({ q }: { q: ReturnType<typeof useQuery<SecurityFinding[]>> }
                   <li key={f.id} className="py-3 space-y-1">
                     <div className="text-sm font-medium">{f.title}</div>
                     <div className="text-xs text-muted">{f.remediation}</div>
+                    <div className="text-xs text-muted">
+                      Found by the{" "}
+                      <button
+                        type="button"
+                        className="text-accent hover:underline"
+                        onClick={() => openCheck(f.check_id)}
+                      >
+                        {byId[f.check_id]?.name ?? f.check_id} check
+                      </button>
+                      {techniqueLabel(f, byId) && <> · ATT&amp;CK {techniqueLabel(f, byId)}</>}
+                    </div>
                     <FindingActions f={f} compact />
                   </li>
                 ))}
@@ -506,17 +599,42 @@ function SurfaceTab({ q }: { q: ReturnType<typeof useQuery<SecurityFinding[]>> }
   );
 }
 
-function FindingBody({ f }: { f: SecurityFinding }) {
+/** "T1611 Escape to Host": the first technique, by name when the catalog has it. */
+function techniqueLabel(f: SecurityFinding, byId: Record<string, SecurityCheck>): string {
+  const id = f.mitre[0];
+  if (!id) return "";
+  const t = byId[f.check_id]?.techniques.find((x) => x.id === id);
+  return t ? `${t.id} ${t.name}` : id;
+}
+
+function FindingBody({ f, links }: { f: SecurityFinding; links: CheckLinks }) {
+  const check = links.byId[f.check_id];
+  const techniques: SecurityTechnique[] = f.mitre.map(
+    (id) => check?.techniques.find((t) => t.id === id) ?? { id, name: "", tactics: [], summary: "", url: attackUrl(id) },
+  );
   const where = [f.resource_kind, [f.namespace, f.name].filter(Boolean).join("/")].filter(Boolean).join(" ");
   return (
     <div className="space-y-3 text-sm">
       <p className="text-xs text-muted">
         {where}
         {f.cluster && <> · cluster {f.cluster}</>} · found {ago(f.first_seen_at)}, last seen {ago(f.last_seen_at)}
-        {f.mitre.length > 0 && <> · ATT&amp;CK {f.mitre.join(", ")}</>}
         {f.cis && <> · CIS {f.cis}</>}
         {f.system && <> · system namespace</>}
       </p>
+      <div className="grid gap-3 md:grid-cols-2">
+        <div className="rounded-xl bg-bg-elevated/60 px-3.5 py-3">
+          <div className="text-xs font-semibold mb-0.5">Found by</div>
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
+            onClick={() => links.openCheck(f.check_id)}
+          >
+            {check?.name ?? f.check_id} check <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+          </button>
+          <div className="text-xs text-muted mt-0.5">What it is, how Daalu checks it, the exact rule, and every finding it produced.</div>
+        </div>
+        {techniques.length > 0 && <TechniqueCard techniques={techniques} compact />}
+      </div>
       {f.status === "accepted" && f.status_reason && (
         <Why title="Accepted because">{f.status_reason}</Why>
       )}
@@ -530,6 +648,158 @@ function FindingBody({ f }: { f: SecurityFinding }) {
         <Why title="What to do · You">{f.remediation}</Why>
       )}
       <FindingActions f={f} />
+    </div>
+  );
+}
+
+/** T1611 → attack.mitre.org/techniques/T1611/ ; T1552.007 → .../T1552/007/ (same rule as the API). */
+function attackUrl(id: string): string {
+  return `https://attack.mitre.org/techniques/${id.replace(".", "/")}/`;
+}
+
+/** The attacker move(s) a check's findings make possible, each linked to its ATT&CK page. */
+function TechniqueCard({ techniques, compact = false }: { techniques: SecurityTechnique[]; compact?: boolean }) {
+  return (
+    <div className="rounded-xl border border-accent/60 bg-accent/10 px-3.5 py-3 space-y-3">
+      <div className="text-xs font-semibold text-muted">The attack it enables · ATT&amp;CK</div>
+      {techniques.map((t) => (
+        <div key={t.id} className="space-y-1">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <span className="font-mono text-[13px] font-medium text-accent">{t.id}</span>
+            {t.name && <span className={compact ? "font-semibold" : "text-base font-semibold"}>{t.name}</span>}
+          </div>
+          {!compact && t.tactics.length > 0 && (
+            <div className="text-xs text-muted">
+              {t.tactics.length > 1 ? "Tactics" : "Tactic"}: {t.tactics.join(", ")}
+            </div>
+          )}
+          {t.summary && <div className={compact ? "text-xs text-muted" : "text-sm text-fg/90"}>{t.summary}</div>}
+          <a
+            href={t.url}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline"
+          >
+            Read {t.id} on attack.mitre.org <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+            <span className="sr-only">(opens in a new tab)</span>
+          </a>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── Checks ─────────────────────────────────────────────────────────────
+
+function ChecksTab({
+  q,
+  openId,
+  showFindings,
+}: {
+  q: ReturnType<typeof useQuery<SecurityCheck[]>>;
+  openId: string | null;
+  showFindings: (id: string) => void;
+}) {
+  const rows = q.data ?? [];
+  const first = openId && rows.some((c) => c.id === openId) ? openId : (rows[0]?.id ?? null);
+  // Arriving from a finding's "Found by" link: bring that check into view.
+  useEffect(() => {
+    if (openId && rows.length) document.getElementById(`check-${openId}`)?.scrollIntoView({ block: "start" });
+  }, [openId, rows.length]);
+
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted max-w-3xl">
+        Every scan runs these {rows.length || ""} checks. Each one is tied to an{" "}
+        <span className="text-fg font-medium">ATT&amp;CK technique</span>: the attacker move the problem makes
+        possible, from MITRE&apos;s public catalogue of real-world attacks. A finding says the door is open; the
+        technique says what can walk through it.{" "}
+        <a
+          href="https://attack.mitre.org/matrices/enterprise/containers/"
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 text-accent hover:underline"
+        >
+          The ATT&amp;CK containers matrix <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+          <span className="sr-only">(opens in a new tab)</span>
+        </a>
+      </p>
+      <LoadState query={q} empty={rows.length === 0} emptyTitle="No checks" emptyHint="The scanner has no checks.">
+        {/* key: opening a check from a link replaces whichever one was open. */}
+        <Accordion key={first ?? "none"} defaultOpen={first}>
+          {rows.map((c) => (
+            <div key={c.id} id={`check-${c.id}`} className="scroll-mt-20">
+              <AccordionItem
+                id={c.id}
+                tone={c.severity === "critical" ? "var(--critical)" : c.severity === "high" ? "var(--warning)" : undefined}
+                leading={<Chip tone={SEV_TONE[c.severity]}>{c.severity}</Chip>}
+                title={
+                  <>
+                    <span className="font-medium">{c.name}</span>
+                    <span className="text-muted"> · {c.summary}</span>
+                  </>
+                }
+                meta={
+                  <span className="whitespace-nowrap">
+                    <span className="hidden sm:inline font-mono">{c.techniques.map((t) => t.id).join(" · ")} · </span>
+                    {c.open ? `${c.open} open` : "none open"}
+                  </span>
+                }
+              >
+                <CheckBody c={c} showFindings={showFindings} />
+              </AccordionItem>
+            </div>
+          ))}
+        </Accordion>
+      </LoadState>
+    </div>
+  );
+}
+
+function CheckBody({ c, showFindings }: { c: SecurityCheck; showFindings: (id: string) => void }) {
+  return (
+    <div className="grid gap-3 text-sm md:grid-cols-2">
+      <div className="space-y-3 min-w-0">
+        <Why title="What it is">{c.about}</Why>
+        <Why title="How Daalu checks it">{c.how}</Why>
+        <div className="rounded-xl bg-bg-elevated/60 px-3.5 py-3">
+          <div className="text-xs font-semibold mb-1.5">The rule</div>
+          <pre className="font-mono text-xs whitespace-pre-wrap break-words text-fg/90">{c.rule}</pre>
+        </div>
+        <Why title={c.fixed_by === "daalu" ? "What the fix does · Daalu runs it" : "What to do · You"}>
+          {c.fix}
+          {c.fixed_by === "daalu" && " Your autonomy policy decides whether it waits for approval, runs, or is refused."}
+        </Why>
+      </div>
+      <div className="space-y-3 min-w-0">
+        <TechniqueCard techniques={c.techniques} />
+        <p className="text-xs text-muted">
+          Severity {c.severity}
+          {c.severity_note && <> ({c.severity_note})</>}
+          {c.cis && <> · CIS Kubernetes Benchmark {c.cis}</>}
+        </p>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line pt-3">
+          <span>
+            {c.open ? (
+              <>
+                <span className="font-semibold">{c.open}</span> open {c.open === 1 ? "finding" : "findings"} from this
+                check
+              </>
+            ) : (
+              "No open findings from this check."
+            )}
+          </span>
+          {c.open > 0 && (
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 font-medium text-accent hover:underline"
+              onClick={() => showFindings(c.id)}
+            >
+              Show them in Attack surface <ArrowRight className="h-3.5 w-3.5" aria-hidden />
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

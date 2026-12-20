@@ -273,7 +273,7 @@ def check_secret_env(inv: Inventory) -> Iterable[Finding]:
                         "(the value is not shown here).",
                         remediation="Anyone who can read the workload spec can read this credential. "
                         "Move it to a Secret (valueFrom.secretKeyRef) and rotate it.",
-                        mitre=["T1552.001"], cis="5.4.1",
+                        mitre=["T1552.007"], cis="5.4.1",
                         system=_is_system(w.namespace, inv),
                     )
 
