@@ -24,7 +24,7 @@ one for autonomy. **TRACE** is their initials: Time to **T**riage, time to **R**
 | Group | Metric | Question it answers | Better is |
 |---|---|---|---|
 | Speed | **Time to triage** | How long from the alert firing to the AI naming a root cause? | Lower |
-| Speed | **Time to resolve** (MTTR) | How long from the alert firing to the incident being resolved? | Lower |
+| Speed | **Resolution time** (MTTR) | How long from the alert firing to the incident being resolved? | Lower |
 | Quality | **Agreement rate** | How often does your team agree with the AI's root cause? | Higher |
 | Quality | **Change-failure rate** | Of the AI fixes that ran, how many failed verification? | Lower |
 | Autonomy | **Escalation rate** | Of resolved incidents, how many still needed a human? | Lower |
@@ -47,7 +47,7 @@ audit chain) explain the key five. Chapter 55 covers every number.
 | 4 | Autonomous | The AI resolves most routine incidents; humans own the policy and the exceptions. | **Escalation rate**, **agreement rate**, audit chain, guardrails | Guardrails (kill switch, circuit breaker, freeze windows, hourly cap), the audit log, MCP for any agent |
 
 Levels are cumulative: you are at the highest level whose criteria, and every
-lower level's criteria, are all met. Time to triage and time to resolve
+lower level's criteria, are all met. Time to triage and resolution time
 gate no level, on purpose: every team's systems and alert mix differ, so
 there's no fair single threshold. They are what climbing the levels should
 improve; compare them with your own history. Chapter 51 lists every

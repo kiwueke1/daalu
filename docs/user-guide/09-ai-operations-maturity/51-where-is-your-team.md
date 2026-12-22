@@ -18,7 +18,7 @@ the DORA metrics do for software delivery:
 | Group | Metric | Tile on the page | Better is |
 |---|---|---|---|
 | Speed | Time to triage | **Time to triage** | Lower |
-| Speed | Time to resolve | **Time to resolve** (MTTR) | Lower |
+| Speed | Resolution time | **Resolution time** (MTTR) | Lower |
 | Quality | Agreement rate | **Agreement rate** | Higher |
 | Quality | Change-failure rate | **Change-failure rate** | Lower |
 | Autonomy | Escalation rate | **Escalation rate** | Lower |
@@ -76,7 +76,7 @@ every level below it is met too. Levels are cumulative: if you meet Level
 
 Read from the metric side: of the five TRACE metrics, change-failure rate
 gates Level 3, and escalation rate and agreement rate gate Level 4. Time
-to triage and time to resolve gate no level, on purpose. Every team's
+to triage and resolution time gate no level, on purpose. Every team's
 systems and alert mix differ, so there is no fair single threshold; they are
 what climbing the levels should improve. Watch them against your own
 history, for example by comparing the 30-day and 90-day windows.
@@ -134,7 +134,7 @@ with whether lower or higher is better and which level it gates:
 | Tile | What it shows |
 |---|---|
 | **T · Time to triage** | Median time from the alert firing to the AI's root cause. Gates no level |
-| **R · Time to resolve** | Median time from the alert firing to a verified fix (MTTR). Gates no level |
+| **R · Resolution time** | Median time from the alert firing to a verified fix (MTTR). Gates no level |
 | **A · Agreement rate** | How often your team agreed with the AI's root cause, with verdict coverage underneath. Gates Level 4 (≥ 80%) |
 | **C · Change-failure rate** | Share of executed fixes that failed verification; turns red above 15%. Gates Level 3 |
 | **E · Escalation rate** | Share of resolved investigations that needed a human. Gates Level 4 (≤ 50%) |
@@ -237,7 +237,7 @@ Each step moves a metric, and the metric moves the level.
   automatic rules to your most frequent proven fixes and save a policy with
   a circuit breaker and an hourly cap.
 
-Along the way, time to triage and time to resolve should fall. If they
+Along the way, time to triage and resolution time should fall. If they
 don't, look at where alerts wait before anyone (or the AI) picks them up.
 
 The team-facing version of this plan, as a 90-day schedule, is in

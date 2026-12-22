@@ -75,7 +75,7 @@ need for: how much of the work still needs a human. **TRACE** is their initials:
 
 Read the TRACE metrics together. Speed with poor quality is a fast wrong answer.
 Autonomy with a high change-failure rate is unattended damage. A team is doing
-well when time to triage and time to resolve fall while agreement rate
+well when time to triage and resolution time fall while agreement rate
 stays high and the change-failure rate stays low, and
 escalation rate falls on top of that.
 

@@ -78,7 +78,7 @@ Opening a row slides in the detail drawer. You can also link straight to it:
 - The alert's severity, the resolution chip, and **fix verified** or **fix
   did not verify** when there's an outcome. **Open alert** jumps to the alert
   page.
-- **Alert fired**, **Time to triage**, **Time to resolve**, and **Model**
+- **Alert fired**, **Time to triage**, **Resolution time**, and **Model**
   (which model wrote the investigation).
 - **Root cause** — the AI's root-cause write-up, or "The AI hasn't named a
   root cause yet."

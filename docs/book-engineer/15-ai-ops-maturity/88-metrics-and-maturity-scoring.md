@@ -2,7 +2,7 @@
 
 DORA gave DevOps four numbers everyone could compute. AOMM's equivalent is
 five TRACE metrics, computed in `core/aiops/metrics.py`: **time to triage**
-and **time to resolve** (speed), **agreement rate** and **change-failure
+and **resolution time** (speed), **agreement rate** and **change-failure
 rate** (quality), and **escalation rate** (autonomy). Supporting metrics
 around them say how much of the alert load the AI sees, how much of its work
 humans grade, how often its proposals are approved, and whether the learning
@@ -122,7 +122,7 @@ Known inaccuracies:
 
 Three of the five TRACE metrics gate a level: change-failure rate (L3),
 escalation rate and agreement rate (L4). Time to triage
-(`median_time_to_triage_s`) and time to resolve
+(`median_time_to_triage_s`) and resolution time
 (`median_time_to_resolve_s`) gate none (chapter 81 explains why); they are
 returned in `metrics` and shown as tiles, and that is all.
 

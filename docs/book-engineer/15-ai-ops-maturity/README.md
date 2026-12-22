@@ -48,7 +48,7 @@ criteria table):
 | 3 | Trusted | change-failure rate ≤ 0.15 (`change_failure_rate`), an `auto` rule saved, ≥ 1 automatic write executed, `verdict_coverage ≥ 0.3`, `runbooks_published ≥ 1`, `eval_runs ≥ 1` |
 | 4 | Autonomous | escalation rate ≤ 0.5 (`escalation_rate`), agreement rate ≥ 0.8 (`agreement_rate`), `audit_chain_ok`, guardrails saved |
 
-The two speed metrics (time to triage, time to resolve) gate no level, on purpose: they depend on each team's
+The two speed metrics (time to triage, resolution time) gate no level, on purpose: they depend on each team's
 systems and alert mix. They are what climbing the levels should improve.
 
 ## Chapters
@@ -80,7 +80,7 @@ each verification feeds back into the policy (trust stats, circuit breaker),
 into the per-alert **investigation** record (time to triage, resolution,
 human verdict), and into **runbook** drafts. Everything is written to a
 per-tenant **hash-chained audit log**. **Metrics** over those records (the five
-TRACE ones: time to triage, time to resolve, agreement rate, change-failure
+TRACE ones: time to triage, resolution time, agreement rate, change-failure
 rate, escalation rate) say how well it is working, and thresholds on
 them compute the team's level. **Evals** benchmark the agent on scripted outages, and an
 **MCP server** opens the same tools and the same policy to external agents
