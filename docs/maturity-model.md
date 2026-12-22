@@ -28,7 +28,7 @@ with two speed numbers, two quality numbers, and one for autonomy.
 | Group | Metric | Question it answers | Better is | DORA counterpart |
 |---|---|---|---|---|
 | Speed | Time to triage | How long from the alert firing to the AI naming a root cause? | Lower | Lead time for changes |
-| Speed | Time to resolve | How long from the alert firing to a verified fix (or resolution)? | Lower | Time to restore service |
+| Speed | Resolution time | How long from the alert firing to a verified fix (or resolution)? | Lower | Time to restore service |
 | Quality | Agreement rate | How often does the team agree with the AI's root cause (partly right counts half)? | Higher | — (is the AI right?) |
 | Quality | Change-failure rate | Of the AI fixes that ran, how many didn't fix the problem? | Lower | Change-failure rate |
 | Autonomy | Escalation rate | Of resolved incidents, how many still needed a human? | Lower | — (new to AI operations) |
@@ -95,7 +95,7 @@ about what ran and what the saved policy allows:
 
 Read from the metric side, three of the five TRACE metrics gate a level:
 **Change-failure rate** gates Level 3, and **escalation rate** and
-**Agreement rate** gate Level 4. **Time to triage** and **time to resolve**
+**Agreement rate** gate Level 4. **Time to triage** and **resolution time**
 gate nothing, on purpose: every team's systems and alert mix differ, so
 there is no fair single threshold. They are what climbing the levels is meant
 to improve; compare them against your own history.

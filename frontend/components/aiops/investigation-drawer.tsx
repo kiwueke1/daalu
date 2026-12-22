@@ -64,7 +64,7 @@ export function InvestigationDrawer({ id, onClose }: { id: string; onClose: () =
                   <dd className="tabular-nums">{fmtDuration(inv.time_to_triage_s)}</dd>
                 </div>
                 <div>
-                  <dt className="text-muted">Time to resolve</dt>
+                  <dt className="text-muted">Resolution time</dt>
                   <dd className="tabular-nums">{fmtDuration(inv.time_to_resolve_s)}</dd>
                 </div>
                 <div>

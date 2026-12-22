@@ -75,7 +75,7 @@ and a **Re-triage** button to run a fresh pass.
 learning-loop record for this alert: a resolution chip ("Open",
 "Auto-resolved", "Resolved (approved fix)", "Resolved manually",
 "Unresolved"), **Fix verified** or **Fix did not verify**, time to triage
-and time to resolve, the counts of fixes proposed / approved / rejected /
+and resolution time, the counts of fixes proposed / approved / rejected /
 auto, and how many runbooks the AI used. Once the AI has named a root cause
 you can grade it here — **Correct**, **Partly right** or **Wrong**, with an
 optional note. **All investigations** opens the same record on the

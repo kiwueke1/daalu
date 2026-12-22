@@ -26,7 +26,7 @@ last 30 days and places your team on one of four levels from them
 | Group | Metric | Question it answers | DORA counterpart |
 |---|---|---|---|
 | Speed | Time to triage | Alert firing → AI names a root cause, how long? | Lead time for changes |
-| Speed | Time to resolve | Alert firing → incident resolved, how long? | Time to restore service |
+| Speed | Resolution time | Alert firing → incident resolved, how long? | Time to restore service |
 | Quality | Agreement rate | How often does the team agree with the AI's root cause? | — |
 | Quality | Change-failure rate | Of the fixes the AI ran, how many didn't fix the problem? | Change-failure rate |
 | Autonomy | Escalation rate | Of resolved incidents, how many still needed a human? | — |

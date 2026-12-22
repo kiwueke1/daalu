@@ -126,7 +126,7 @@ Read from the metric side:
 | Metric | Kind | Gates | Threshold |
 |---|---|---|---|
 | Time to triage (`median_time_to_triage_s`) | TRACE | — | none |
-| Time to resolve (`median_time_to_resolve_s`) | TRACE | — | none |
+| Resolution time (`median_time_to_resolve_s`) | TRACE | — | none |
 | Change-failure rate (`change_failure_rate`) | TRACE | L3 | ≤ 0.15 |
 | Escalation rate (`escalation_rate`) | TRACE | L4 | ≤ 0.5 |
 | Agreement rate (`agreement_rate`) | TRACE | L4 | ≥ 0.8 |

@@ -3,7 +3,7 @@
 DevOps teams measure delivery with four numbers: deployment frequency, lead
 time, change-failure rate and time to restore. AI operations need their own
 set. The AI-Ops Maturity Model leads with **five TRACE metrics**: two for speed
-(time to triage, time to resolve), two for quality (agreement rate,
+(time to triage, resolution time), two for quality (agreement rate,
 change-failure rate) and one for autonomy (escalation rate); the name is their
 initials (Time to **T**riage, time to **R**esolve, **A**greement, **C**hange failure,
 **E**scalation). **Supporting
@@ -53,12 +53,12 @@ Long times usually mean the alert sat unopened before anyone triggered the
 AI.
 **Gates:** no level. It is tracked, not thresholded (see below).
 
-### Time to resolve (MTTR)
+### Resolution time (MTTR)
 
 **What:** the median time from an alert firing to its investigation being
 resolved — by a verified fix, or by the alert being closed (manually or
 because it cleared).
-**Tile:** **R · Time to resolve** (median, MTTR), in the TRACE card.
+**Tile:** **R · Resolution time** (median, MTTR), in the TRACE card.
 **Read it:** this is the end-to-end number your on-call feels. It should fall
 as more fixes are proposed, approved and, later, run automatically.
 **Gates:** no level. It is tracked, not thresholded (see below).
@@ -150,7 +150,7 @@ From the metric side:
 | Metric | Kind | Gates | Threshold |
 |---|---|---|---|
 | Time to triage | Key | — | Tracked at every level |
-| Time to resolve (MTTR) | Key | — | Tracked at every level |
+| Resolution time (MTTR) | Key | — | Tracked at every level |
 | Change-failure rate | Key | Level 3 | 15% or less |
 | Escalation rate | Key | Level 4 | 50% or less |
 | Agreement rate | Key | Level 4 | 80% or more |

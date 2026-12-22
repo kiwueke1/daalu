@@ -228,7 +228,7 @@ level below:
 * **L3**: `change_failure_rate ≤ 0.15`, active policy with at least one `auto`/`auto_after_trust` rule, ≥ 1 auto action executed, `verdict_coverage ≥ 0.3`, `runbooks_published ≥ 1`, `eval_runs ≥ 1` in the window.
 * **L4**: `escalation_rate ≤ 0.5`, `agreement_rate ≥ 0.8`, `audit_chain_ok`, guardrails configured (circuit breaker + rate limit).
 
-Time to triage (`median_time_to_triage_s`) and time to resolve
+Time to triage (`median_time_to_triage_s`) and resolution time
 (`median_time_to_resolve_s`) gate no level:
 they depend on each team's systems and alert mix, so no single threshold is
 fair. They are the outcome the levels are meant to improve.

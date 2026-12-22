@@ -88,7 +88,7 @@ export function AlertInvestigationPanel({ alertId }: { alertId: string }) {
         </span>
         {inv.time_to_resolve_s !== null && (
           <span>
-            <span className="text-muted">Time to resolve </span>
+            <span className="text-muted">Resolution time </span>
             <span className="font-semibold tabular-nums">{fmtDuration(inv.time_to_resolve_s)}</span>
           </span>
         )}

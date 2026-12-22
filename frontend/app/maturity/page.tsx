@@ -212,7 +212,7 @@ export default function MaturityPage() {
 type Metrics = NonNullable<Awaited<ReturnType<typeof api.aiops.maturity.get>>>["metrics"];
 
 /** The five TRACE metrics, one lettered card each, so each can be read out in
- *  order: Time to Triage, time to Resolve, Agreement, Change failure, Escalation.
+ *  order: Time to Triage, Resolution time, Agreement, Change failure, Escalation.
  *  Copy follows docs/maturity-model.md ("The five TRACE metrics"). */
 function TraceMetrics({ met }: { met: Metrics }) {
   const cards: TraceCardData[] = [
@@ -228,7 +228,7 @@ function TraceMetrics({ met }: { met: Metrics }) {
     },
     {
       letter: "R",
-      name: "Time to resolve",
+      name: "Resolution time",
       group: "Speed",
       value: fmtDuration(met.median_time_to_resolve_s),
       question: "How long from the alert firing to a verified fix?",
