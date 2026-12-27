@@ -63,7 +63,10 @@ All 13 are registered in `CHECKS` (`checks.py`) and run in that order by
 people: `about` (what the setting is), `how` (what the scan reads and flags),
 `rule` (the exact condition, with the sensitive paths, ports and secret
 words interpolated from `checks.py` so they can't drift), `fixed_by`, `fix`,
-`cis`, and the ATT&CK `techniques`. `TECHNIQUES` holds each technique's
+`cis`, the ATT&CK `techniques`, and `layer`: the section of the Kubernetes
+security checklist it belongs to (one of `LAYERS`). The Checks tab groups by
+`layer`; the section names and the text for uncovered ones are in `LAYERS` in
+`frontend/app/security/page.tsx`. `TECHNIQUES` holds each technique's
 name, tactics, a plain summary, and its attack.mitre.org URL
 (`technique_url`: `T1552.007` → `/techniques/T1552/007/`). The Security
 page's **Checks** tab and `GET /security/checks` read it.

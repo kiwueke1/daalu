@@ -625,6 +625,8 @@ def test_catalog_covers_every_check_and_matches_what_findings_carry() -> None:
         if not info.severity_note:
             assert f.severity == info.severity, f.check_id
     for info in catalog.CATALOG:
+        assert info.layer in catalog.LAYERS
+        assert info.as_dict()["layer"] == info.layer
         assert info.techniques and all(t in catalog.TECHNIQUES for t in info.techniques)
         assert info.fixed_by in ("daalu", "you") and info.rule and info.about and info.how
 

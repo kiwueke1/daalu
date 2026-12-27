@@ -238,7 +238,7 @@ function SecurityInner() {
         {tab === "detections" && <DetectionsTab pending={o?.pending ?? []} />}
         {tab === "report" && <ReportTab />}
         {tab === "checks" && (
-          <ChecksTab q={checks} openId={check} showFindings={(id) => go("surface", id)} />
+          <ChecksTab q={checks} openId={check} showFindings={(id) => go("surface", id)} showDetections={() => go("detections")} />
         )}
       </TabPanel>
     </div>
@@ -691,17 +691,50 @@ function TechniqueCard({ techniques, compact = false }: { techniques: SecurityTe
 
 // ── Checks ─────────────────────────────────────────────────────────────
 
+/** The Kubernetes docs' security checklist, section by section and in its order. `gap`: said when no check covers it. */
+const LAYERS: { id: string; name: string; question: string; gap?: string }[] = [
+  { id: "auth", name: "Authentication & Authorization", question: "Who are you, and what may you do?" },
+  { id: "network", name: "Network security", question: "Who can talk to whom?" },
+  { id: "pod-security", name: "Pod security", question: "Is this pod allowed to run like this?" },
+  {
+    id: "audit",
+    name: "Logs and auditing",
+    question: "Who did what, and when?",
+    gap: "Daalu doesn't read whether the API server keeps an audit log. Check its audit policy yourself.",
+  },
+  {
+    id: "placement",
+    name: "Pod placement",
+    question: "Which pods share a node?",
+    gap: "Daalu doesn't look at taints or at which pods share a node. Keep sensitive workloads on their own nodes.",
+  },
+  { id: "secrets", name: "Secrets", question: "Who can read passwords, keys and tokens?" },
+  { id: "images", name: "Images", question: "Is this the image you think it is?" },
+  {
+    id: "admission",
+    name: "Admission controllers",
+    question: "What checks an object before it's saved?",
+    gap: "Daalu doesn't look at Pod Security labels, admission policies or webhooks. Review those yourself.",
+  },
+];
+
 function ChecksTab({
   q,
   openId,
   showFindings,
+  showDetections,
 }: {
   q: ReturnType<typeof useQuery<SecurityCheck[]>>;
   openId: string | null;
   showFindings: (id: string) => void;
+  showDetections: () => void;
 }) {
   const rows = q.data ?? [];
-  const first = openId && rows.some((c) => c.id === openId) ? openId : (rows[0]?.id ?? null);
+  // Folded until you pick one, so all the layers can be read at a glance.
+  const first = openId && rows.some((c) => c.id === openId) ? openId : null;
+  const known = new Set(LAYERS.map((l) => l.id));
+  const other = rows.filter((c) => !c.layer || !known.has(c.layer));
+  const covered = LAYERS.filter((l) => rows.some((c) => c.layer === l.id)).length;
   // Arriving from a finding's "Found by" link: bring that check into view.
   useEffect(() => {
     if (openId && rows.length) document.getElementById(`check-${openId}`)?.scrollIntoView({ block: "start" });
@@ -710,7 +743,17 @@ function ChecksTab({
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted max-w-3xl">
-        Every scan runs these {rows.length || ""} checks. Each one is tied to an{" "}
+        Every scan runs these {rows.length || ""} checks, grouped by the eight sections of the{" "}
+        <a
+          href="https://kubernetes.io/docs/concepts/security/security-checklist/"
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 text-accent hover:underline"
+        >
+          Kubernetes security checklist <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+          <span className="sr-only">(opens in a new tab)</span>
+        </a>
+        {covered > 0 && <>. They cover {covered} of the {LAYERS.length}</>}. Each check is tied to an{" "}
         <span className="text-fg font-medium">ATT&amp;CK technique</span>: the attacker move the problem makes
         possible, from MITRE&apos;s public catalogue of real-world attacks. A finding says the door is open; the
         technique says what can walk through it.{" "}
@@ -726,33 +769,97 @@ function ChecksTab({
       </p>
       <LoadState query={q} empty={rows.length === 0} emptyTitle="No checks" emptyHint="The scanner has no checks.">
         {/* key: opening a check from a link replaces whichever one was open. */}
-        <Accordion key={first ?? "none"} defaultOpen={first}>
-          {rows.map((c) => (
-            <div key={c.id} id={`check-${c.id}`} className="scroll-mt-20">
-              <AccordionItem
-                id={c.id}
-                tone={c.severity === "critical" ? "var(--critical)" : c.severity === "high" ? "var(--warning)" : undefined}
-                leading={<Chip tone={SEV_TONE[c.severity]}>{c.severity}</Chip>}
-                title={
-                  <>
-                    <span className="font-medium">{c.name}</span>
-                    <span className="text-muted"> · {c.summary}</span>
-                  </>
-                }
-                meta={
-                  <span className="whitespace-nowrap">
-                    <span className="hidden sm:inline font-mono">{c.techniques.map((t) => t.id).join(" · ")} · </span>
-                    {c.open ? `${c.open} open` : "none open"}
-                  </span>
-                }
-              >
-                <CheckBody c={c} showFindings={showFindings} />
-              </AccordionItem>
-            </div>
-          ))}
+        <Accordion key={first ?? "none"} defaultOpen={first} className="space-y-6">
+          {LAYERS.map((l, i) => {
+            const mine = rows.filter((c) => c.layer === l.id);
+            return (
+              <LayerSection key={l.id} id={l.id} title={`${i + 1}. ${l.name}`} question={l.question} checks={mine} showFindings={showFindings}>
+                {mine.length === 0 && (
+                  <p className="rounded-xl border border-dashed border-line px-3.5 py-3 text-sm text-muted">
+                    <span className="font-medium text-fg">No check yet.</span> {l.gap}
+                  </p>
+                )}
+              </LayerSection>
+            );
+          })}
+          {other.length > 0 && (
+            <LayerSection id="other" title="Other checks" question="Not in the checklist" checks={other} showFindings={showFindings} />
+          )}
+          <section aria-labelledby="layer-runtime" className="space-y-2">
+            <LayerHeading id="runtime" title="+ Runtime" question="What is actually happening right now?" meta="Not in the checklist" />
+            <p className="rounded-xl border border-dashed border-line px-3.5 py-3 text-sm text-muted">
+              Scans read settings, not behaviour. Falco watches what containers do, and what it catches is on the{" "}
+              <button type="button" className="font-medium text-accent hover:underline" onClick={showDetections}>
+                Detections tab
+              </button>
+              .
+            </p>
+          </section>
         </Accordion>
       </LoadState>
     </div>
+  );
+}
+
+function LayerHeading({ id, title, question, meta }: { id: string; title: string; question: string; meta: string }) {
+  return (
+    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+      <h2 id={`layer-${id}`} className="text-sm font-semibold">
+        {title} <span className="font-normal text-muted">· {question}</span>
+      </h2>
+      <span className="text-xs text-muted">{meta}</span>
+    </div>
+  );
+}
+
+/** One checklist section: its heading, then its checks (rows of the tab's accordion) or why there are none. */
+function LayerSection({
+  id,
+  title,
+  question,
+  checks,
+  showFindings,
+  children,
+}: {
+  id: string;
+  title: string;
+  question: string;
+  checks: SecurityCheck[];
+  showFindings: (id: string) => void;
+  children?: React.ReactNode;
+}) {
+  const open = checks.reduce((n, c) => n + c.open, 0);
+  const meta = checks.length
+    ? `${checks.length} ${checks.length === 1 ? "check" : "checks"} · ${open ? `${open} open` : "none open"}`
+    : "Not covered";
+  return (
+    <section aria-labelledby={`layer-${id}`} className="space-y-2">
+      <LayerHeading id={id} title={title} question={question} meta={meta} />
+      {checks.map((c) => (
+        <div key={c.id} id={`check-${c.id}`} className="scroll-mt-20">
+          <AccordionItem
+            id={c.id}
+            tone={c.severity === "critical" ? "var(--critical)" : c.severity === "high" ? "var(--warning)" : undefined}
+            leading={<Chip tone={SEV_TONE[c.severity]}>{c.severity}</Chip>}
+            title={
+              <>
+                <span className="font-medium">{c.name}</span>
+                <span className="text-muted"> · {c.summary}</span>
+              </>
+            }
+            meta={
+              <span className="whitespace-nowrap">
+                <span className="hidden sm:inline font-mono">{c.techniques.map((t) => t.id).join(" · ")} · </span>
+                {c.open ? `${c.open} open` : "none open"}
+              </span>
+            }
+          >
+            <CheckBody c={c} showFindings={showFindings} />
+          </AccordionItem>
+        </div>
+      ))}
+      {children}
+    </section>
   );
 }
 

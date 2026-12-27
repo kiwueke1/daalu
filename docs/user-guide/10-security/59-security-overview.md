@@ -117,8 +117,14 @@ security report (chapter 61).
 
 ### Checks
 
-The 13 checks every scan runs, worst first. Each row shows the check's
-name, what it catches, its ATT&CK technique and how many of its findings are
+The 13 checks every scan runs, grouped by the eight sections of the
+[Kubernetes security checklist](https://kubernetes.io/docs/concepts/security/security-checklist/),
+worst first in each. Three sections have no check yet (logs and auditing, pod
+placement, admission controllers); the tab says so and what to review
+yourself. Runtime isn't part of the checklist: what Falco catches is on
+**Detections**.
+
+Each row shows the check's name, what it catches, its ATT&CK technique and how many of its findings are
 open. Open one to see:
 
 - **What it is**: the Kubernetes setting or object, in plain words;

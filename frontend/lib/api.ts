@@ -2953,6 +2953,8 @@ export interface SecurityTechnique {
 export interface SecurityCheck {
   id: string;
   name: string;
+  /** Section of the Kubernetes security checklist (LAYERS in the Security page). */
+  layer?: string;
   summary: string;
   severity: SecuritySeverity;
   severity_note: string;

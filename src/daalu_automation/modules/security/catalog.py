@@ -102,10 +102,20 @@ TECHNIQUES: dict[str, Technique] = {t.id: t for t in (
 )}
 
 
+# The sections of the Kubernetes docs' security checklist, in its order
+# (https://kubernetes.io/docs/concepts/security/security-checklist/). The Checks
+# tab groups by these and shows the ones no check covers, so the gaps are visible.
+LAYERS: tuple[str, ...] = (
+    "auth", "network", "pod-security", "audit", "placement", "secrets", "images", "admission",
+)
+
+
 @dataclass(frozen=True, slots=True)
 class CheckInfo:
     id: str
     name: str
+    # Which section of the checklist it belongs to: one of LAYERS.
+    layer: str
     # The folded-row line: what the problem is, in a few words.
     summary: str
     severity: str
@@ -124,7 +134,7 @@ class CheckInfo:
 
     def as_dict(self) -> dict[str, Any]:
         return {
-            "id": self.id, "name": self.name, "summary": self.summary,
+            "id": self.id, "name": self.name, "layer": self.layer, "summary": self.summary,
             "severity": self.severity, "severity_note": self.severity_note,
             "about": self.about, "how": self.how, "rule": self.rule,
             "techniques": [TECHNIQUES[t].as_dict() for t in self.techniques],
@@ -141,7 +151,7 @@ _WORKLOADS = "Reads the pod template of every Deployment, StatefulSet and Daemon
 # Worst first, the order the Checks tab shows them in.
 CATALOG: tuple[CheckInfo, ...] = (
     CheckInfo(
-        id="privileged-container", name="Privileged container",
+        id="privileged-container", layer="pod-security", name="Privileged container",
         summary="A container with nearly the node's own powers", severity="critical",
         about="Privileged mode switches off almost all of a container's isolation: it sees every "
         "device on the node and can load kernel modules.",
@@ -151,7 +161,7 @@ CATALOG: tuple[CheckInfo, ...] = (
         fix="Turns privileged off for that container in its Deployment, StatefulSet or DaemonSet.",
     ),
     CheckInfo(
-        id="host-path-mount", name="Host path mount",
+        id="host-path-mount", layer="pod-security", name="Host path mount",
         summary="A sensitive node directory mounted into a pod", severity="critical",
         about="A hostPath volume puts a directory of the node's own filesystem inside the pod. "
         "Mount the node's root, /etc or the container runtime's socket and the pod controls the node.",
@@ -163,7 +173,7 @@ CATALOG: tuple[CheckInfo, ...] = (
         "accept the risk with the reason.",
     ),
     CheckInfo(
-        id="cluster-admin-binding", name="cluster-admin binding",
+        id="cluster-admin-binding", layer="auth", name="cluster-admin binding",
         summary="A non-system account that can do everything", severity="critical",
         about="cluster-admin is the built-in role that may do anything to anything. A binding "
         "gives it to a user, group or service account.",
@@ -175,7 +185,7 @@ CATALOG: tuple[CheckInfo, ...] = (
         fix="Deletes the binding, keeping a copy of it in the action's result so it can be put back.",
     ),
     CheckInfo(
-        id="host-namespaces", name="Host namespaces",
+        id="host-namespaces", layer="pod-security", name="Host namespaces",
         summary="A pod sharing the node's processes, IPC or network", severity="high",
         about="hostPID, hostIPC and hostNetwork let a pod see and use the node's processes, "
         "shared memory or network interfaces instead of its own.",
@@ -185,7 +195,7 @@ CATALOG: tuple[CheckInfo, ...] = (
         fix="Turns the sharing off in the pod template.",
     ),
     CheckInfo(
-        id="wildcard-rbac", name="Wildcard role",
+        id="wildcard-rbac", layer="auth", name="Wildcard role",
         summary="A ClusterRole allowing every verb on every resource", severity="high",
         about="A role whose rule says * verbs on * resources is cluster-admin under another "
         "name, and every new resource type joins it automatically.",
@@ -196,7 +206,7 @@ CATALOG: tuple[CheckInfo, ...] = (
         fix="Replace the wildcard with the verbs and resources the role needs.",
     ),
     CheckInfo(
-        id="exposed-service", name="Exposed service",
+        id="exposed-service", layer="network", name="Exposed service",
         summary="A Service reachable from outside the cluster", severity="high",
         severity_note="critical when it exposes SSH, a database, the Kubernetes or kubelet API, "
         "a dashboard and similar",
@@ -210,7 +220,7 @@ CATALOG: tuple[CheckInfo, ...] = (
         fix="Changes the Service to ClusterIP, so it only answers inside the cluster.",
     ),
     CheckInfo(
-        id="secret-in-env", name="Literal secret in env",
+        id="secret-in-env", layer="secrets", name="Literal secret in env",
         summary="A password or key written into the pod spec", severity="high",
         about="An environment variable with a literal value is stored in the Deployment itself, "
         "readable by anyone who can read the Deployment.",
@@ -224,7 +234,7 @@ CATALOG: tuple[CheckInfo, ...] = (
         fix="Move the value into a Secret, reference it with valueFrom.secretKeyRef, and rotate it.",
     ),
     CheckInfo(
-        id="sa-token-automount", name="Service-account token mounted",
+        id="sa-token-automount", layer="secrets", name="Service-account token mounted",
         summary="A cluster-wide token in a pod that may not need it", severity="medium",
         about="By default every pod gets its service account's token as a file. If that account "
         "has cluster-wide rights, so does anyone who gets into the pod.",
@@ -236,7 +246,7 @@ CATALOG: tuple[CheckInfo, ...] = (
         fix="Stops mounting the token. Only do this if the app doesn't call the Kubernetes API.",
     ),
     CheckInfo(
-        id="runs-as-root", name="May run as root",
+        id="runs-as-root", layer="pod-security", name="May run as root",
         summary="Nothing stops the container running as root", severity="medium",
         about="Unless the pod says otherwise, a container runs as whatever user its image picks, "
         "often root. Root in a container is one kernel bug away from root on the node.",
@@ -248,7 +258,7 @@ CATALOG: tuple[CheckInfo, ...] = (
         fix="Build the image with a non-root USER and set runAsNonRoot: true.",
     ),
     CheckInfo(
-        id="no-network-policy", name="No NetworkPolicy",
+        id="no-network-policy", layer="network", name="No NetworkPolicy",
         summary="A namespace where every pod can reach every other", severity="medium",
         about="Kubernetes lets every pod talk to every other pod until a NetworkPolicy says "
         "otherwise.",
@@ -260,7 +270,7 @@ CATALOG: tuple[CheckInfo, ...] = (
         "can cut a service off from its clients.",
     ),
     CheckInfo(
-        id="allow-privilege-escalation", name="Privilege escalation allowed",
+        id="allow-privilege-escalation", layer="pod-security", name="Privilege escalation allowed",
         summary="setuid programs can raise a process to root", severity="low",
         about="allowPrivilegeEscalation lets a process gain more privileges than it started "
         "with, for example through a setuid program. It is on unless turned off.",
@@ -273,7 +283,7 @@ CATALOG: tuple[CheckInfo, ...] = (
         fix="Sets allowPrivilegeEscalation to false for that container.",
     ),
     CheckInfo(
-        id="no-resource-limits", name="No resource limits",
+        id="no-resource-limits", layer="pod-security", name="No resource limits",
         summary="No CPU or memory limit", severity="low",
         about="Without limits a container can use as much CPU and memory as the node has, so "
         "one runaway or hijacked container can starve the rest.",
@@ -283,7 +293,7 @@ CATALOG: tuple[CheckInfo, ...] = (
         fix="Set requests and limits that fit the workload.",
     ),
     CheckInfo(
-        id="image-latest-tag", name="Unpinned image",
+        id="image-latest-tag", layer="images", name="Unpinned image",
         summary="An image with no tag, or :latest", severity="low",
         about="A tag is a pointer that whoever can push to the registry can move. :latest, or "
         "no tag, means each pull may get different code.",
