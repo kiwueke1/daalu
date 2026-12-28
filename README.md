@@ -1,5 +1,7 @@
 # Daalu — open-source AI operations for infrastructure you own
 
+[Website](https://daalu.io) · [Docs](https://docs.daalu.io) · [Watch it fix a real outage](https://daalu.io/videos/i-raced-a-local-ai-to-fix-a-kubernetes-outage) · [Book a call](https://daalu.io/request-demo)
+
 Daalu is a self-hostable operations platform for teams that run real
 infrastructure: Kubernetes clusters, GPU nodes serving LLMs, data-center
 switches, and the observability stack around them. It puts those systems in
